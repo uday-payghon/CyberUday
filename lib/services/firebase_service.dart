@@ -1,15 +1,22 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'citizen_firebase_boundary.dart';
 
 class FirebaseService {
   FirebaseService._();
   static final FirebaseService instance = FirebaseService._();
 
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+
+  // Legacy Admin is decommissioned in every build. Do not authorize it from a
+  // client session/flag; future privileged operations belong to the trusted API.
+  Stream<T> _legacyAdminDenied<T>() =>
+      Stream<T>.error(const LegacyAdminAccessDisabled());
 
   // --- Reports ---
   Future<String> submitReport(Map<String, dynamic> reportData) async {
+    CitizenFirebaseBoundary.requireLegacyDataAccess();
     final user = _auth.currentUser;
     DocumentReference ref = await _db.collection('reports').add({
       ...reportData,
@@ -21,30 +28,13 @@ class FirebaseService {
     return ref.id;
   }
 
-  Stream<int> getReportsCount() {
-    return _db
-        .collection('reports')
-        .snapshots()
-        .map((snapshot) => snapshot.size);
-  }
+  Stream<int> getReportsCount() => _legacyAdminDenied();
 
-  Stream<List<int>> getMonthlyReportStats() {
-    return _db.collection('reports').snapshots().map((snapshot) {
-      List<int> stats = List.filled(12, 0);
-      for (var doc in snapshot.docs) {
-        final data = doc.data();
-        final timestamp = data['createdAt'] as Timestamp?;
-        if (timestamp != null) {
-          int month = timestamp.toDate().month - 1;
-          stats[month]++;
-        }
-      }
-      return stats;
-    });
-  }
+  Stream<List<int>> getMonthlyReportStats() => _legacyAdminDenied();
 
   // --- Threat Scanner ---
   Future<void> submitThreat(Map<String, dynamic> threatData) async {
+    CitizenFirebaseBoundary.requireLegacyDataAccess();
     final user = _auth.currentUser;
     await _db.collection('threats').add({
       ...threatData,
@@ -54,18 +44,14 @@ class FirebaseService {
     });
   }
 
-  Stream<int> getThreatsCount() {
-    return _db
-        .collection('threats')
-        .snapshots()
-        .map((snapshot) => snapshot.size);
-  }
+  Stream<int> getThreatsCount() => _legacyAdminDenied();
 
   // --- Emergency Actions ---
   Future<void> logEmergencyAction(
     String actionType,
     Map<String, dynamic> details,
   ) async {
+    CitizenFirebaseBoundary.requireLegacyDataAccess();
     final user = _auth.currentUser;
     await _db.collection('emergency_actions').add({
       'userId': user?.uid,
@@ -78,6 +64,7 @@ class FirebaseService {
   }
 
   Future<void> connectBankPermission(Map<String, dynamic> details) async {
+    CitizenFirebaseBoundary.requireLegacyDataAccess();
     final user = _auth.currentUser;
     if (user == null) {
       throw FirebaseException(
@@ -98,6 +85,11 @@ class FirebaseService {
   }
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> getUserBankPermission() {
+    try {
+      CitizenFirebaseBoundary.requireLegacyDataAccess();
+    } on CitizenFirebaseUnavailable catch (error) {
+      return Stream.error(error);
+    }
     final user = _auth.currentUser;
     if (user == null) {
       return Stream.error(
@@ -111,15 +103,11 @@ class FirebaseService {
     return _db.collection('bank_connections').doc(user.uid).snapshots();
   }
 
-  Stream<int> getEmergencyActionsCount() {
-    return _db
-        .collection('emergency_actions')
-        .snapshots()
-        .map((snapshot) => snapshot.size);
-  }
+  Stream<int> getEmergencyActionsCount() => _legacyAdminDenied();
 
   // --- Cyber News ---
   Future<void> submitNews(Map<String, dynamic> newsData) async {
+    CitizenFirebaseBoundary.requireLegacyDataAccess();
     final user = _auth.currentUser;
     await _db.collection('cyber_news').add({
       ...newsData,
@@ -131,6 +119,11 @@ class FirebaseService {
   }
 
   Stream<List<Map<String, dynamic>>> getCyberNews() {
+    try {
+      CitizenFirebaseBoundary.requireLegacyDataAccess();
+    } on CitizenFirebaseUnavailable catch (error) {
+      return Stream.error(error);
+    }
     // Simplified query to avoid index requirements and show all items with status 'Published'
     return _db
         .collection('cyber_news')
@@ -152,76 +145,30 @@ class FirebaseService {
   }
 
   // --- Admin Methods ---
-  Stream<List<Map<String, dynamic>>> getAllReports() {
-    return _db
-        .collection('reports')
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => {'id': doc.id, ...doc.data()})
-              .toList(),
-        );
-  }
+  Stream<List<Map<String, dynamic>>> getAllReports() => _legacyAdminDenied();
 
-  Stream<List<Map<String, dynamic>>> getAllThreats() {
-    return _db
-        .collection('threats')
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => {'id': doc.id, ...doc.data()})
-              .toList(),
-        );
-  }
+  Stream<List<Map<String, dynamic>>> getAllThreats() => _legacyAdminDenied();
 
-  Stream<List<Map<String, dynamic>>> getAllEmergencyActions() {
-    return _db
-        .collection('emergency_actions')
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => {'id': doc.id, ...doc.data()})
-              .toList(),
-        );
-  }
+  Stream<List<Map<String, dynamic>>> getAllEmergencyActions() =>
+      _legacyAdminDenied();
 
-  Stream<List<Map<String, dynamic>>> getAllNewsForAdmin() {
-    return _db.collection('cyber_news').snapshots().map((snapshot) {
-      final docs = snapshot.docs
-          .map((doc) => {'id': doc.id, ...doc.data()})
-          .toList();
-      docs.sort((a, b) {
-        final aTime = a['publishedAt'] as Timestamp?;
-        final bTime = b['publishedAt'] as Timestamp?;
-        if (aTime == null || bTime == null) return 0;
-        return bTime.compareTo(aTime);
-      });
-      return docs;
-    });
-  }
+  Stream<List<Map<String, dynamic>>> getAllNewsForAdmin() =>
+      _legacyAdminDenied();
 
-  Future<void> publishNews(String newsId) async {
-    await _db.collection('cyber_news').doc(newsId).update({
-      'status': 'Published',
-      'publishedAt': FieldValue.serverTimestamp(),
-    });
-  }
+  Future<void> publishNews(String newsId) =>
+      Future<void>.error(const LegacyAdminAccessDisabled());
 
-  Future<void> deleteNews(String newsId) async {
-    await _db.collection('cyber_news').doc(newsId).delete();
-  }
+  Future<void> deleteNews(String newsId) =>
+      Future<void>.error(const LegacyAdminAccessDisabled());
 
-  Stream<int> getConnectedBanksCount() {
-    return _db
-        .collection('bank_connections')
-        .snapshots()
-        .map((snapshot) => snapshot.size);
-  }
+  Stream<int> getConnectedBanksCount() => _legacyAdminDenied();
 
   Stream<int> getUserConnectedBanksCount() {
+    try {
+      CitizenFirebaseBoundary.requireLegacyDataAccess();
+    } on CitizenFirebaseUnavailable catch (error) {
+      return Stream.error(error);
+    }
     final user = _auth.currentUser;
     if (user == null) {
       return Stream<int>.value(0);
@@ -235,6 +182,18 @@ class FirebaseService {
   }
 
   Stream<DocumentSnapshot> getUserData() {
+    try {
+      CitizenFirebaseBoundary.requireLegacyDataAccess();
+    } on CitizenFirebaseUnavailable catch (error) {
+      return Stream.error(error);
+    }
     return _db.collection('users').doc(_auth.currentUser?.uid).snapshots();
   }
+}
+
+class LegacyAdminAccessDisabled implements Exception {
+  const LegacyAdminAccessDisabled();
+
+  @override
+  String toString() => 'Legacy Admin operations are unavailable.';
 }

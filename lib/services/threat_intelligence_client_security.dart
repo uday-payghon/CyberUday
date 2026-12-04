@@ -10,6 +10,7 @@ class ThreatIntelligenceRequestSecurityHeaders {
   final String? authorization;
   final String? appCheckToken;
 
+
   Map<String, String> toHttpHeaders() => <String, String>{
     'authorization': ?authorization,
     'x-firebase-appcheck': ?appCheckToken,

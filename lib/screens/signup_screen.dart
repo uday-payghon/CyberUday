@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../services/auth_service.dart';
 import '../services/localization_service.dart';
 import 'auth_gate.dart';
+import 'home/widgets/premium_citizen_style.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -21,14 +22,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController =
       TextEditingController();
+  final FocusNode _emailFocus = FocusNode(debugLabel: 'Citizen signup email');
 
   bool _loading = false;
+  bool _showingDialog = false;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _emailFocus.dispose();
     super.dispose();
   }
 
@@ -36,6 +40,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       appLocalizationsFor(LocalizationService.instance.currentLocale.value);
 
   Future<void> _signup() async {
+    if (_loading || _showingDialog) return;
     final FormState? form = _formKey.currentState;
     if (form == null || !form.validate()) return;
 
@@ -47,21 +52,42 @@ class _SignUpScreenState extends State<SignUpScreen> {
       );
       await _goToAuthGate();
     } catch (error) {
-      _showMessage(localizedAuthError(_localizations, error));
+      if (mounted) await _presentAuthError(error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _continueWithGoogle() async {
+    if (_loading || _showingDialog) return;
+    var focusEmail = false;
     setState(() => _loading = true);
     try {
       await AuthService.instance.signInWithGoogle();
       await _goToAuthGate();
     } catch (error) {
-      _showMessage(localizedAuthError(_localizations, error));
+      if (!mounted) return;
+      focusEmail = await _presentAuthError(error, google: true);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        if (focusEmail) _emailFocus.requestFocus();
+      }
+    }
+  }
+
+  Future<bool> _presentAuthError(Object error, {bool google = false}) async {
+    _showingDialog = true;
+    setState(() => _loading = false);
+    try {
+      return await showCyberAuthError(
+        context,
+        _localizations,
+        error,
+        google: google,
+      );
+    } finally {
+      _showingDialog = false;
     }
   }
 
@@ -73,19 +99,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<String>(
       valueListenable: LocalizationService.instance.currentLocale,
       builder: (BuildContext context, String localeCode, Widget? child) {
         final AppLocalizations localizations = appLocalizationsFor(localeCode);
-        final ThemeData authTheme = CyberTheme.lightTheme;
+        final ThemeData authTheme = Theme.of(context);
         return Theme(
           data: authTheme,
           child: Scaffold(
@@ -97,6 +117,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   final Widget form = _SignUpForm(
                     formKey: _formKey,
                     emailController: _emailController,
+                    emailFocus: _emailFocus,
                     passwordController: _passwordController,
                     confirmPasswordController: _confirmPasswordController,
                     localizations: localizations,
@@ -178,12 +199,7 @@ class _SignUpBrand extends StatelessWidget {
         Semantics(
           image: true,
           label: localizations.authBrandLine,
-          child: Image.asset(
-            'assets/cyber_uday_mark.png',
-            width: alignStart ? 112 : 88,
-            height: alignStart ? 112 : 88,
-            fit: BoxFit.contain,
-          ),
+          child: CitizenBrandMark(size: alignStart ? 112 : 88),
         ),
         CyberSpacing.vertical(CyberSpacing.lg),
         Text(
@@ -195,7 +211,7 @@ class _SignUpBrand extends StatelessWidget {
         Text(
           localizations.authBrandLine,
           style: theme.textTheme.titleLarge?.copyWith(
-            color: CyberColors.brandAccent,
+            color: theme.colorScheme.secondary,
           ),
           textAlign: alignStart ? TextAlign.left : TextAlign.center,
         ),
@@ -219,6 +235,7 @@ class _SignUpForm extends StatelessWidget {
   const _SignUpForm({
     required this.formKey,
     required this.emailController,
+    required this.emailFocus,
     required this.passwordController,
     required this.confirmPasswordController,
     required this.localizations,
@@ -229,6 +246,7 @@ class _SignUpForm extends StatelessWidget {
 
   final GlobalKey<FormState> formKey;
   final TextEditingController emailController;
+  final FocusNode emailFocus;
   final TextEditingController passwordController;
   final TextEditingController confirmPasswordController;
   final AppLocalizations localizations;
@@ -261,6 +279,7 @@ class _SignUpForm extends StatelessWidget {
             CyberSpacing.vertical(CyberSpacing.xl),
             TextFormField(
               controller: emailController,
+              focusNode: emailFocus,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.username],
               textInputAction: TextInputAction.next,

@@ -15,6 +15,22 @@ Future<String?> sha256ForReference(
   if (!await file.exists()) return null;
   final int size = await file.length();
   if (size < 0 || size > maxBytes) return null;
-  final List<int> bytes = await file.readAsBytes();
-  return sha256.convert(bytes).toString();
+  String? digest;
+  try {
+    digest = (await sha256.bind(_bounded(file, maxBytes)).single).toString();
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+  return digest;
+}
+
+Stream<List<int>> _bounded(File file, int maxBytes) async* {
+  var total = 0;
+  await for (final chunk in file.openRead()) {
+    total += chunk.length;
+    if (total > maxBytes) throw const FormatException('File limit exceeded');
+    yield chunk;
+  }
 }

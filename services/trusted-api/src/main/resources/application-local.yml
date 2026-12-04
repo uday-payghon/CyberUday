@@ -1,0 +1,6 @@
+cyber-uday:
+  trusted-api:
+    local-test-auth:
+      enabled: true
+    local-test-backend-identity:
+      enabled: true

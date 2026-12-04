@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -26,9 +27,14 @@ class MainActivity : FlutterActivity() {
 
     private var eventSink: EventChannel.EventSink? = null
     private var pendingShare: Map<String, Any?>? = null
+    private var appReviewChannel: MethodChannel? = null
+    private var accessibleFiles: AccessibleFilesChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        appReviewChannel = AppInventoryChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        accessibleFiles = AccessibleFilesChannel(this, flutterEngine.dartExecutor.binaryMessenger)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -46,6 +52,21 @@ class MainActivity : FlutterActivity() {
             })
 
         receiveShareIntent(intent)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        appReviewChannel?.setMethodCallHandler(null)
+        appReviewChannel = null
+        accessibleFiles?.close()
+        accessibleFiles = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    @Deprecated("The FlutterActivity embedding forwards activity results here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (accessibleFiles?.onActivityResult(requestCode, resultCode, data) != true) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

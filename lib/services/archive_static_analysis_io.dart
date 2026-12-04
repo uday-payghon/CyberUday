@@ -11,9 +11,11 @@ import 'security_pipeline_config.dart';
 class LocalArchiveStaticAnalyzer implements ArchiveStaticAnalyzer {
   const LocalArchiveStaticAnalyzer({
     this.config = const SecurityPipelineConfig(),
+    this.inventoryOnly = false,
   });
 
   final SecurityPipelineConfig config;
+  final bool inventoryOnly;
 
   @override
   Future<ArchiveStaticAnalysisResult> analyze({
@@ -119,6 +121,26 @@ class LocalArchiveStaticAnalyzer implements ArchiveStaticAnalyzer {
           'ARCHIVE_COMPRESSION_RATIO_INDICATOR: a declared compression ratio exceeded the configured safety limit.';
       evidence['ARCHIVE_SECURITY_INDICATORS']!.add(signal);
       indicators.add(signal);
+    }
+
+    if (inventoryOnly) {
+      final partial =
+          inventory.partial ||
+          metadata.any(
+            (entry) => entry.isNestedArchive || entry.extension == 'apk',
+          );
+      return ArchiveStaticAnalysisResult(
+        status: partial
+            ? ArchiveAnalysisStatus.partial
+            : ArchiveAnalysisStatus.complete,
+        evidence: _freezeEvidence(evidence),
+        indicators: List.unmodifiable(indicators),
+        extractedUrls: const [],
+        textSamples: const [],
+        entries: List.unmodifiable(metadata),
+        apkResults: const [],
+        timingsMs: {'total': total.elapsedMilliseconds},
+      );
     }
 
     final List<String> textSamples = <String>[];
@@ -342,8 +364,10 @@ class _ZipInventory {
     final int fileCount = _u16(bytes, eocd + 10);
     final int directorySize = _u32(bytes, eocd + 12);
     final int directoryOffset = _u32(bytes, eocd + 16);
+    final directoryEnd = directoryOffset + directorySize;
     if (fileCount > config.maxArchiveFiles ||
-        directoryOffset + directorySize > bytes.length) {
+        directoryEnd > eocd ||
+        _u16(bytes, eocd + 8) != fileCount) {
       return const _ZipInventory.invalid(
         'ZIP resource limits or directory bounds were exceeded.',
       );
@@ -358,7 +382,7 @@ class _ZipInventory {
     bool partial = false;
     bool ratioExceeded = false;
     for (int index = 0; index < fileCount; index++) {
-      if (cursor + 46 > bytes.length || _u32(bytes, cursor) != 0x02014b50) {
+      if (cursor + 46 > directoryEnd || _u32(bytes, cursor) != 0x02014b50) {
         return const _ZipInventory.invalid(
           'ZIP central directory entry is malformed.',
         );
@@ -370,7 +394,7 @@ class _ZipInventory {
       final int commentLength = _u16(bytes, cursor + 32);
       final int nameStart = cursor + 46;
       final int next = nameStart + nameLength + extraLength + commentLength;
-      if (next > bytes.length) {
+      if (next > directoryEnd) {
         return const _ZipInventory.invalid('ZIP entry exceeds archive bounds.');
       }
       final String rawName = utf8.decode(
@@ -387,6 +411,12 @@ class _ZipInventory {
       if (!seenPaths.add(collisionKey)) {
         return const _ZipInventory.invalid(
           'ZIP contains duplicate or colliding entry paths.',
+        );
+      }
+      if ((_u16(bytes, cursor + 8) & 1) != 0 ||
+          _u32(bytes, cursor + 42) >= directoryOffset) {
+        return const _ZipInventory.invalid(
+          'ZIP entry header or encryption is unsupported.',
         );
       }
       if (_u16(bytes, cursor + 10) != 0 && _u16(bytes, cursor + 10) != 8) {
@@ -427,7 +457,9 @@ class _ZipInventory {
       );
       cursor = next;
     }
-    if (nested && config.maxArchiveDepth < 2) partial = true;
+    if ((nested && config.maxArchiveDepth < 2) || cursor != directoryEnd) {
+      partial = true;
+    }
     return _ZipInventory(
       valid: true,
       entries: List<_ZipEntry>.unmodifiable(entries),

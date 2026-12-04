@@ -157,7 +157,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: SplashScreen()));
-    await tester.pump(const Duration(milliseconds: 2200));
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
     expect(find.byType(LanguageSelectionScreen), findsOneWidget);

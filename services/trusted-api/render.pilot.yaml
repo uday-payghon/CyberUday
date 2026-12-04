@@ -1,0 +1,27 @@
+# Proposal only: importing a Blueprint creates an initial deployment.
+# Do not apply before the exact source and RELEASE-04B are approved.
+services:
+  - type: web
+    name: cyber-uday-trusted-api-pilot
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: review/cyber-uday-release-01-20261203
+    rootDir: services/trusted-api
+    dockerContext: .
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: 'off'
+    healthCheckPath: /health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: hosted-pilot
+      - key: CYBER_UDAY_PILOT_DB_HOST
+        sync: false
+      - key: CYBER_UDAY_PILOT_DB_PROJECT_REF
+        sync: false
+      - key: CYBER_UDAY_PILOT_DB_PASSWORD
+        sync: false
+      - key: CYBER_UDAY_PILOT_DB_CA_PATH
+        value: /etc/secrets/supabase-ca.crt
+      - key: CYBER_UDAY_PILOT_ALLOWED_UIDS
+        sync: false

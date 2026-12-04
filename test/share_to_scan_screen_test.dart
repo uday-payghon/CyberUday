@@ -1,4 +1,5 @@
 import 'package:cyberuday/core/cyber_design_system.dart';
+import 'package:cyberuday/l10n/app_localizations.dart';
 import 'package:cyberuday/models/incoming_share_payload.dart';
 import 'package:cyberuday/screens/share_to_scan_screen.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: CyberTheme.lightTheme,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: ShareToScanScreen(payload: linkPayload),
       ),
     );
@@ -26,10 +29,9 @@ void main() {
     expect(find.text("Let's check this before you open it."), findsOneWidget);
     expect(find.text('https://example.test/login'), findsOneWidget);
 
-    await tester.tap(find.text('Analyze safely'));
+    await tester.tap(find.text('Check safely'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Shared content ready to check'), findsOneWidget);
-    expect(find.text('No obvious threat detected'), findsOneWidget);
+    expect(find.text('Threat Scanner'), findsWidgets);
   });
 }

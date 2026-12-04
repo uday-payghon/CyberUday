@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:cyberuday/core/cyber_design_system.dart';
+import 'package:cyberuday/l10n/app_localizations.dart';
 import 'package:cyberuday/screens/home/pages/threat_scanner_page.dart';
 import 'package:cyberuday/services/manual_file_picker.dart';
 import 'package:cyberuday/services/manual_file_upload_service.dart';
@@ -8,22 +9,53 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('threat scanner exposes APK and general file upload actions', (
+  Widget app(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
+    theme: CyberTheme.lightTheme,
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: child),
+  );
+
+  testWidgets('threat scanner exposes the unified safe intake', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: CyberTheme.lightTheme,
-        home: const Scaffold(body: ThreatScannerPage()),
-      ),
-    );
+    await tester.pumpWidget(app(const ThreatScannerPage()));
 
-    expect(find.text('Choose content from this device'), findsOneWidget);
-    expect(find.text('Upload APK'), findsOneWidget);
-    expect(find.text('Upload file'), findsOneWidget);
+    expect(find.text('Scan. Detect. Stay Safe.'), findsOneWidget);
+    expect(find.text('What would you like to check?'), findsOneWidget);
+    expect(find.text('FILE'), findsOneWidget);
+    expect(find.text('LINK OR MESSAGE'), findsOneWidget);
+    expect(find.text('Choose a file to check'), findsOneWidget);
+    expect(find.text('Choose file'), findsOneWidget);
+    expect(find.text('Paste a link or message'), findsOneWidget);
+    expect(find.text('Check safely'), findsOneWidget);
+    expect(find.text('Website or phishing link'), findsNothing);
+    expect(find.text('App name or APK source link'), findsNothing);
+    expect(find.text('Image or evidence note'), findsNothing);
+    expect(find.text('Upload APK'), findsNothing);
+    expect(find.text('Upload file'), findsNothing);
+    expect(find.text('Submit to virtual team'), findsNothing);
   });
 
-  testWidgets('Upload file invokes the picker and shows the selection', (
+  testWidgets('unified safe intake remains reachable on a mobile viewport', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(app(const ThreatScannerPage()));
+
+    await tester.ensureVisible(find.text('Check safely'));
+
+    expect(find.text('FILE'), findsOneWidget);
+    expect(find.text('Check safely'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Choose file invokes the picker and shows the selection', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 1000);
@@ -39,24 +71,28 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        theme: CyberTheme.lightTheme,
-        home: Scaffold(
-          body: ThreatScannerPage(
-            uploadService: ManualFileUploadService(picker: picker),
-          ),
+      app(
+        ThreatScannerPage(
+          uploadService: ManualFileUploadService(picker: picker),
         ),
       ),
     );
 
-    await tester.ensureVisible(find.text('Upload file'));
-    await tester.tap(find.text('Upload file'));
+    await tester.ensureVisible(find.text('Choose file'));
+    await tester.tap(find.text('Choose file'));
     await tester.pumpAndSettle();
 
     expect(picker.calls, 1);
     expect(find.text('screenshot.png'), findsOneWidget);
-    expect(find.textContaining('Type: Image'), findsOneWidget);
-    expect(find.text('Analyze safely'), findsOneWidget);
+    expect(find.text('File type: Image\nFile size: 4 B'), findsOneWidget);
+    expect(find.text('Check safely'), findsOneWidget);
+    expect(find.text('Change file'), findsOneWidget);
+
+    await tester.tap(find.text('Change file'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('screenshot.png'), findsNothing);
+    expect(find.text('Choose file'), findsOneWidget);
   });
 
   testWidgets('cancel closes silently without a failure snackbar', (
@@ -68,18 +104,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final _FakePicker picker = _FakePicker(null);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: CyberTheme.lightTheme,
-        home: Scaffold(
-          body: ThreatScannerPage(
-            uploadService: ManualFileUploadService(picker: picker),
-          ),
+      app(
+        ThreatScannerPage(
+          uploadService: ManualFileUploadService(picker: picker),
         ),
       ),
     );
 
-    await tester.ensureVisible(find.text('Upload file'));
-    await tester.tap(find.text('Upload file'));
+    await tester.ensureVisible(find.text('Choose file'));
+    await tester.tap(find.text('Choose file'));
     await tester.pumpAndSettle();
 
     expect(picker.calls, 1);

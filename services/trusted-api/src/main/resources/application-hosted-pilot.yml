@@ -1,0 +1,27 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+  flyway:
+    enabled: false
+
+server:
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+  tomcat:
+    threads:
+      min-spare: 2
+      max: 16
+    max-connections: 64
+
+cyber-uday:
+  hosted-pilot:
+    database-host: ${CYBER_UDAY_PILOT_DB_HOST:}
+    database-project-ref: ${CYBER_UDAY_PILOT_DB_PROJECT_REF:}
+    database-password: ${CYBER_UDAY_PILOT_DB_PASSWORD:}
+    database-ca-path: ${CYBER_UDAY_PILOT_DB_CA_PATH:}
+    allowed-uids: ${CYBER_UDAY_PILOT_ALLOWED_UIDS:}

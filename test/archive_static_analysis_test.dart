@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cyberuday/models/incoming_share_payload.dart';
 import 'package:cyberuday/models/threat_analysis.dart';
+import 'package:cyberuday/services/accessible_file_review.dart';
 import 'package:cyberuday/services/archive_static_analysis.dart';
 import 'package:cyberuday/services/quarantine_storage.dart';
 import 'package:cyberuday/services/security_pipeline_config.dart';
@@ -46,6 +47,33 @@ void main() {
     expect((await _analyze(malformed)).status, ArchiveAnalysisStatus.unknown);
     expect((await _analyze(renamed)).status, ArchiveAnalysisStatus.unknown);
   });
+
+  test(
+    'file review inventories ZIP entry names but does not read or report nested data',
+    () async {
+      final nested = _zip({'notes.txt': utf8.encode('synthetic private text')});
+      final file = await _write({
+        'regular.txt': utf8.encode('synthetic private text'),
+        'nested.zip': nested,
+      });
+      final result = await inspectStagedFile((
+        reference: file.path,
+        name: 'sample.zip',
+        size: await file.length(),
+        zip: true,
+        mime: null,
+      ));
+      expect(result.kind, FileReviewKind.zip);
+      expect(result.status, FileInspectionStatus.partial);
+      expect(result.archiveCount, 2);
+      expect(result.archiveNames, ['regular.txt', 'nested.zip']);
+      expect(result.observations, contains(FileObservation.nestedArchive));
+      expect(
+        result.toReport().reportText,
+        isNot(contains('synthetic private text')),
+      );
+    },
+  );
 
   test('unsafe paths and duplicate collisions are rejected', () async {
     final File unsafe = await _write(<String, List<int>>{

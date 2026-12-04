@@ -6,6 +6,15 @@
 # invoked from the command line by running `flutter analyze`.
 
 # The following line activates the project's recommended lint set.
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

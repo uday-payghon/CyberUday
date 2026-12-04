@@ -69,6 +69,39 @@ abstract final class CyberTheme {
     ),
   );
 
+  static ThemeData get darkTheme => _buildTheme(
+    ColorScheme.fromSeed(
+      seedColor: CyberColors.brandAccent,
+      brightness: Brightness.dark,
+    ).copyWith(
+      primary: const Color(0xFF87DDCA),
+      onPrimary: const Color(0xFF082923),
+      secondary: const Color(0xFF87DDCA),
+      onSecondary: const Color(0xFF082923),
+      surface: const Color(0xFF192324),
+      onSurface: const Color(0xFFEAF4F2),
+      onSurfaceVariant: const Color(0xFFB6C9C6),
+      outline: const Color(0xFF718884),
+      outlineVariant: const Color(0xFF3D5450),
+      surfaceContainerHighest: const Color(0xFF293937),
+    ),
+  );
+
+  static ThemeData highContrast(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return _buildTheme(
+      scheme.copyWith(
+        onSurfaceVariant: scheme.onSurface,
+        outline: scheme.brightness == Brightness.dark
+            ? Colors.white70
+            : Colors.black54,
+        outlineVariant: scheme.brightness == Brightness.dark
+            ? Colors.white54
+            : Colors.black45,
+      ),
+    );
+  }
+
   static ThemeData _buildTheme(ColorScheme scheme) {
     final TextTheme textTheme = CyberTypography.textTheme.apply(
       bodyColor: scheme.onSurface,
@@ -82,7 +115,9 @@ abstract final class CyberTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: CyberColors.background,
+      scaffoldBackgroundColor: scheme.brightness == Brightness.dark
+          ? const Color(0xFF111A1B)
+          : CyberColors.background,
       textTheme: textTheme,
       cardTheme: CardThemeData(
         color: scheme.surface,
@@ -130,7 +165,7 @@ abstract final class CyberTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: CyberColors.surface,
+        fillColor: scheme.surface,
         contentPadding: CyberSpacing.fieldPadding,
         border: border,
         enabledBorder: border,

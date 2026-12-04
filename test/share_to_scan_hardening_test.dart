@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cyberuday/core/cyber_design_system.dart';
+import 'package:cyberuday/l10n/app_localizations.dart';
 import 'package:cyberuday/models/incoming_share_payload.dart';
 import 'package:cyberuday/models/threat_analysis.dart';
 import 'package:cyberuday/screens/share_to_scan_screen.dart';
@@ -25,16 +26,13 @@ void main() {
         _attachment('bundle.zip', 'application/zip', 'archive').contentType,
       ];
 
-      expect(
-        types,
-        <IncomingShareContentType>[
-          IncomingShareContentType.document,
-          IncomingShareContentType.image,
-          IncomingShareContentType.pdf,
-          IncomingShareContentType.apk,
-          IncomingShareContentType.archive,
-        ],
-      );
+      expect(types, <IncomingShareContentType>[
+        IncomingShareContentType.document,
+        IncomingShareContentType.image,
+        IncomingShareContentType.pdf,
+        IncomingShareContentType.apk,
+        IncomingShareContentType.archive,
+      ]);
     });
 
     test('does not select an analyzer from filename alone', () {
@@ -43,13 +41,14 @@ void main() {
         'application/octet-stream',
         'unsupported',
       );
-      final InputClassification classification = const InputClassifier().classify(
-        IncomingSharePayload(
-          id: 'filename-only',
-          receivedAt: DateTime.fromMillisecondsSinceEpoch(1),
-          attachments: <IncomingShareAttachment>[attachment],
-        ),
-      );
+      final InputClassification classification = const InputClassifier()
+          .classify(
+            IncomingSharePayload(
+              id: 'filename-only',
+              receivedAt: DateTime.fromMillisecondsSinceEpoch(1),
+              attachments: <IncomingShareAttachment>[attachment],
+            ),
+          );
 
       expect(classification.inputType, IncomingShareContentType.unsupported);
     });
@@ -113,30 +112,31 @@ void main() {
 
   group('untrusted URI and content metadata', () {
     test('content URI failures become validation errors', () {
-      final List<IncomingShareAttachment> attachments = <IncomingShareAttachment>[
-        _attachment(
-          'missing.bin',
-          'application/octet-stream',
-          'unsupported',
-          reference: 'content://provider/missing',
-          isAccessible: false,
-          error: 'The shared URI is no longer available.',
-        ),
-        _attachment(
-          'empty.bin',
-          'application/octet-stream',
-          'unsupported',
-          reference: 'content://provider/empty',
-          sizeBytes: 0,
-        ),
-        _attachment(
-          'oversized.bin',
-          'application/octet-stream',
-          'unsupported',
-          reference: 'content://provider/oversized',
-          sizeBytes: 26 * 1024 * 1024,
-        ),
-      ];
+      final List<IncomingShareAttachment> attachments =
+          <IncomingShareAttachment>[
+            _attachment(
+              'missing.bin',
+              'application/octet-stream',
+              'unsupported',
+              reference: 'content://provider/missing',
+              isAccessible: false,
+              error: 'The shared URI is no longer available.',
+            ),
+            _attachment(
+              'empty.bin',
+              'application/octet-stream',
+              'unsupported',
+              reference: 'content://provider/empty',
+              sizeBytes: 0,
+            ),
+            _attachment(
+              'oversized.bin',
+              'application/octet-stream',
+              'unsupported',
+              reference: 'content://provider/oversized',
+              sizeBytes: 26 * 1024 * 1024,
+            ),
+          ];
 
       final ThreatValidationResult result = _validate(_payload(attachments));
 
@@ -157,20 +157,21 @@ void main() {
         ),
       ]);
 
-      final InputClassification classification = const InputClassifier().classify(
-        payload,
-        fileTypes: <FileTypeValidationResult>[
-          const FileTypeValidationResult(
-            declaredType: 'application/pdf',
-            detectedType: 'application/zip',
-            extension: 'pdf',
-            mismatch: true,
-            structurallyValid: false,
-            confidence: FileTypeValidationConfidence.high,
-            reason: 'The file signature does not match its declared type.',
-          ),
-        ],
-      );
+      final InputClassification classification = const InputClassifier()
+          .classify(
+            payload,
+            fileTypes: <FileTypeValidationResult>[
+              const FileTypeValidationResult(
+                declaredType: 'application/pdf',
+                detectedType: 'application/zip',
+                extension: 'pdf',
+                mismatch: true,
+                structurallyValid: false,
+                confidence: FileTypeValidationConfidence.high,
+                reason: 'The file signature does not match its declared type.',
+              ),
+            ],
+          );
 
       expect(classification.hasTypeMismatch, isTrue);
     });
@@ -179,42 +180,46 @@ void main() {
   testWidgets('valid share enters the scanner surface directly', (
     WidgetTester tester,
   ) async {
-    final IncomingSharePayload payload = IncomingSharePayload.fromPlatformMap(
-      <Object?, Object?>{
-        'id': 'direct-share',
-        'receivedAt': 1,
-        'text': 'https://example.test',
-        'items': const <Object?>[],
-      },
-    );
+    final IncomingSharePayload payload =
+        IncomingSharePayload.fromPlatformMap(<Object?, Object?>{
+          'id': 'direct-share',
+          'receivedAt': 1,
+          'text': 'https://example.test',
+          'items': const <Object?>[],
+        });
     await tester.pumpWidget(
       MaterialApp(
         theme: CyberTheme.lightTheme,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: ShareToScanScreen(payload: payload),
       ),
     );
 
-    await tester.tap(find.text('Analyze safely'));
+    await tester.tap(find.text('Check safely'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Shared content ready to check'), findsOneWidget);
+    expect(find.text('Threat Scanner'), findsWidgets);
   });
 
-  test('Android share filters stay explicit and do not accept all MIME types', () {
-    final String manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
+  test(
+    'Android share filters stay explicit and do not accept all MIME types',
+    () {
+      final String manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
 
-    expect(manifest, isNot(contains('android:mimeType="*/*"')));
-    expect(manifest, contains('android:mimeType="text/plain"'));
-    expect(manifest, contains('android:mimeType="image/*"'));
-    expect(manifest, contains('android:mimeType="application/pdf"'));
-    expect(
-      manifest,
-      contains('android:mimeType="application/vnd.android.package-archive"'),
-    );
-    expect(manifest, contains('android:mimeType="application/zip"'));
-  });
+      expect(manifest, isNot(contains('android:mimeType="*/*"')));
+      expect(manifest, contains('android:mimeType="text/plain"'));
+      expect(manifest, contains('android:mimeType="image/*"'));
+      expect(manifest, contains('android:mimeType="application/pdf"'));
+      expect(
+        manifest,
+        contains('android:mimeType="application/vnd.android.package-archive"'),
+      );
+      expect(manifest, contains('android:mimeType="application/zip"'));
+    },
+  );
 }
 
 IncomingSharePayload _payload(List<IncomingShareAttachment> attachments) =>

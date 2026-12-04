@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../localization/supported_language.dart';
@@ -7,12 +9,30 @@ import '../../services/localization_service.dart';
 
 enum _CyberAccountMenuAction { profile, language, signOut }
 
+/// Uses the same three-language chooser and saved preference as citizen Profile.
+class CyberLanguageButton extends StatelessWidget {
+  const CyberLanguageButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: LocalizationService.instance.currentLocale,
+    builder: (context, code, _) => IconButton(
+      tooltip:
+          '${LocalizationService.instance.translate('profile_language')}: '
+          '${CyberAccountPreferences.languageName(code)}',
+      icon: const Icon(Icons.language_rounded),
+      onPressed: () => CyberAccountPreferences.chooseLanguage(context),
+    ),
+  );
+}
+
 class CyberAccountAvatar extends StatelessWidget {
   const CyberAccountAvatar({
     super.key,
     this.displayName,
     this.email,
     this.photoUrl,
+    this.localPhoto,
     required this.semanticLabel,
     this.radius = 20,
   });
@@ -20,6 +40,7 @@ class CyberAccountAvatar extends StatelessWidget {
   final String? displayName;
   final String? email;
   final String? photoUrl;
+  final Uint8List? localPhoto;
   final String semanticLabel;
   final double radius;
 
@@ -28,14 +49,15 @@ class CyberAccountAvatar extends StatelessWidget {
     if (trimmedName != null && trimmedName.isNotEmpty) {
       final List<String> parts = trimmedName.split(RegExp(r'\s+'));
       if (parts.length > 1) {
-        return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+        return '${parts.first.characters.first}${parts.last.characters.first}'
+            .toUpperCase();
       }
-      return parts.first[0].toUpperCase();
+      return parts.first.characters.first.toUpperCase();
     }
 
     final String? trimmedEmail = email?.trim();
     if (trimmedEmail != null && trimmedEmail.isNotEmpty) {
-      return trimmedEmail[0].toUpperCase();
+      return trimmedEmail.characters.first.toUpperCase();
     }
     return 'C';
   }
@@ -43,8 +65,25 @@ class CyberAccountAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final String? trimmedPhotoUrl = photoUrl?.trim();
-    final bool hasPhoto = trimmedPhotoUrl != null && trimmedPhotoUrl.isNotEmpty;
+    final uri = Uri.tryParse(photoUrl?.trim() ?? '');
+    final local = localPhoto;
+    final ImageProvider? photo = local != null
+        ? MemoryImage(local)
+        : uri != null &&
+              uri.scheme == 'https' &&
+              uri.host.isNotEmpty &&
+              uri.userInfo.isEmpty
+        ? NetworkImage(uri.toString())
+        : null;
+    final fallback = Center(
+      child: Text(
+        initials(displayName: displayName, email: email),
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSecondaryContainer,
+          fontSize: radius >= 35 ? 26 : null,
+        ),
+      ),
+    );
 
     return Semantics(
       image: true,
@@ -57,17 +96,23 @@ class CyberAccountAvatar extends StatelessWidget {
           color: theme.colorScheme.secondary,
           borderRadius: BorderRadius.circular(radius),
         ),
-        child: CircleAvatar(
-          backgroundColor: theme.colorScheme.secondaryContainer,
-          backgroundImage: hasPhoto ? NetworkImage(trimmedPhotoUrl) : null,
-          child: hasPhoto
-              ? null
-              : Text(
-                  initials(displayName: displayName, email: email),
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSecondaryContainer,
-                  ),
-                ),
+        child: ClipOval(
+          child: ColoredBox(
+            color: theme.colorScheme.secondaryContainer,
+            child: AnimatedSwitcher(
+              duration: CyberMotion.duration(context, CyberMotion.fast),
+              child: photo == null
+                  ? fallback
+                  : Image(
+                      image: photo,
+                      key: ValueKey(photo),
+                      width: double.infinity,
+                      height: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => fallback,
+                    ),
+            ),
+          ),
         ),
       ),
     );
@@ -170,6 +215,7 @@ class CyberAccountMenu extends StatelessWidget {
     this.displayName,
     this.email,
     this.photoUrl,
+    this.localPhoto,
     required this.onProfile,
     required this.onSignOut,
   });
@@ -177,6 +223,7 @@ class CyberAccountMenu extends StatelessWidget {
   final String? displayName;
   final String? email;
   final String? photoUrl;
+  final Uint8List? localPhoto;
   final VoidCallback onProfile;
   final Future<void> Function() onSignOut;
 
@@ -249,6 +296,7 @@ class CyberAccountMenu extends StatelessWidget {
             displayName: displayName,
             email: email,
             photoUrl: photoUrl,
+            localPhoto: localPhoto,
             radius: 18,
             semanticLabel: LocalizationService.instance.translate(
               'profile_avatar_label',

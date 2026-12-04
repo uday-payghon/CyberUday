@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/cyber_design_system.dart';
+import '../core/localization/scanner_presentation.dart';
+import '../l10n/app_localizations.dart';
 import '../models/incoming_share_payload.dart';
 import 'auth_gate.dart';
 import 'home/pages/threat_scanner_page.dart';
@@ -15,6 +17,7 @@ class ShareToScanScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
     final bool multiple = payload.isMultiple;
     final bool manualUpload =
         payload.sourceApplication == 'Cyber Uday file picker';
@@ -22,10 +25,14 @@ class ShareToScanScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cyber Uday'),
-        leading: IconButton(
-          tooltip: 'Not now',
-          icon: const Icon(Icons.close_rounded),
-          onPressed: () => _dismiss(context),
+        leading: Semantics(
+          button: true,
+          label: localizations.shareNotNow,
+          child: IconButton(
+            tooltip: localizations.shareNotNow,
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => _dismiss(context),
+          ),
         ),
       ),
       body: SafeArea(
@@ -59,15 +66,15 @@ class ShareToScanScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Let\'s check this before you open it.',
+                              localizations.shareHeading,
                               style: theme.textTheme.titleLarge,
                             ),
                             CyberSpacing.vertical(CyberSpacing.xxs),
                             CyberStatusIndicator(
                               status: CyberStatus.neutral,
                               label: manualUpload
-                                  ? 'Selected from device'
-                                  : 'Received from Share',
+                                  ? localizations.shareSelectedFromDevice
+                                  : localizations.shareReceived,
                             ),
                           ],
                         ),
@@ -82,15 +89,13 @@ class ShareToScanScreen extends StatelessWidget {
                       children: [
                         Text(
                           multiple
-                              ? '${payload.attachments.length} items received'
-                              : payload.displayTitle,
+                              ? '${payload.attachments.length} ${localizations.shareItemsReceived}'
+                              : _displayTitle(localizations),
                           style: theme.textTheme.titleMedium,
                         ),
                         CyberSpacing.vertical(CyberSpacing.xs),
                         Text(
-                          manualUpload
-                              ? 'Cyber Uday only received the item you selected. It has not opened, executed, or uploaded anything.'
-                              : 'Cyber Uday only received the item you chose to share. It has not opened, executed, or uploaded anything.',
+                          localizations.shareCheckHelp,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurface.withValues(
                               alpha: 0.68,
@@ -114,7 +119,7 @@ class ShareToScanScreen extends StatelessWidget {
                   ),
                   CyberSpacing.vertical(CyberSpacing.lg),
                   CyberButton(
-                    label: 'Analyze safely',
+                    label: localizations.scannerCheckSafely,
                     icon: const Icon(Icons.search_rounded),
                     expand: true,
                     onPressed: () => Navigator.of(context).pushReplacement(
@@ -128,12 +133,12 @@ class ShareToScanScreen extends StatelessWidget {
                   Center(
                     child: TextButton(
                       onPressed: () => _dismiss(context),
-                      child: const Text('Not now'),
+                      child: Text(localizations.shareNotNow),
                     ),
                   ),
                   CyberSpacing.vertical(CyberSpacing.sm),
                   Text(
-                    'This preliminary check is local. It does not monitor other apps or open shared links and files automatically.',
+                    localizations.scannerNothingOpened,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurface.withValues(
@@ -160,6 +165,13 @@ class ShareToScanScreen extends StatelessWidget {
       MaterialPageRoute<void>(builder: (_) => const AuthGate()),
     );
   }
+
+  String _displayTitle(AppLocalizations localizations) {
+    if (payload.attachments.isNotEmpty) {
+      return localizedAttachmentName(localizations, payload.attachments.first);
+    }
+    return payload.displayTitle;
+  }
 }
 
 class _SharedThreatScannerScreen extends StatelessWidget {
@@ -169,8 +181,9 @@ class _SharedThreatScannerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Threat Scanner')),
+      appBar: AppBar(title: Text(localizations.scannerTitle)),
       body: SafeArea(child: ThreatScannerPage(incomingShare: payload)),
     );
   }
@@ -184,6 +197,7 @@ class _SharedTextPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
     final String preview = payload.primaryType == IncomingShareContentType.link
         ? payload.urls.first
         : payload.text!;
@@ -199,7 +213,7 @@ class _SharedTextPreview extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Type: ${payload.primaryType.label}',
+            '${localizations.shareType}: ${localizedContentType(localizations, payload.primaryType)}',
             style: theme.textTheme.labelMedium,
           ),
           CyberSpacing.vertical(CyberSpacing.xs),
@@ -222,6 +236,7 @@ class _SharedAttachmentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -234,10 +249,13 @@ class _SharedAttachmentRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(attachment.displayName, style: theme.textTheme.titleMedium),
+              Text(
+                localizedAttachmentName(localizations, attachment),
+                style: theme.textTheme.titleMedium,
+              ),
               CyberSpacing.vertical(CyberSpacing.xxs),
               Text(
-                'Type: ${attachment.contentType.label}${_sizeLabel(attachment.sizeBytes)}',
+                '${localizations.shareType}: ${localizedContentType(localizations, attachment.contentType)}${_sizeLabel(attachment.sizeBytes)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.64),
                 ),
@@ -245,8 +263,7 @@ class _SharedAttachmentRow extends StatelessWidget {
               if (!attachment.isAccessible || attachment.error != null) ...[
                 CyberSpacing.vertical(CyberSpacing.xxs),
                 Text(
-                  attachment.error ??
-                      'Cyber Uday could not access this shared file. Please try sharing it again.',
+                  localizations.shareFileUnavailable,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
                   ),

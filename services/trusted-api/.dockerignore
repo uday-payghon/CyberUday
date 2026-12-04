@@ -1,0 +1,28 @@
+# Source control and IDE state
+.git
+.gitignore
+.idea
+*.iml
+
+# Build/test output
+target
+src/test
+*.log
+
+# Local environment and credentials
+.env
+.env.*
+*.pem
+*.crt
+*.dump
+*.key
+*.p12
+*.pfx
+*.keystore
+service-account*.json
+google-services.json
+
+# Local/test-only runtime configuration must not enter the staging image.
+src/main/resources/application-local.yml
+src/main/resources/application-firebase-test.yml
+src/main/resources/application-postgres-local.yml

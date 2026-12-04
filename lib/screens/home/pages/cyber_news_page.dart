@@ -4,13 +4,33 @@ import '../widgets/home_shared_widgets.dart';
 import '../../../services/firebase_service.dart';
 import '../../../services/hacker_news_service.dart';
 import '../../../services/localization_service.dart';
+import '../../../services/citizen_firebase_boundary.dart';
+import '../../../core/localization/app_localizations_helper.dart';
 
 class CyberNewsPage extends StatelessWidget {
-  const CyberNewsPage({super.key});
+  const CyberNewsPage({super.key, this.storiesFuture});
+  final Future<List<HackerNewsStory>>? storiesFuture;
 
   @override
   Widget build(BuildContext context) {
     final mobile = MediaQuery.sizeOf(context).width < 960;
+
+    if (CitizenFirebaseBoundary.cloudDisabled) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          HeroBanner(
+            title: LocalizationService.instance.translate('cyber_news'),
+            icon: Icons.newspaper_outlined,
+            subtitle: appLocalizationsFor(
+              LocalizationService.instance.currentLocale.value,
+            ).citizenNewsNotice,
+          ),
+          const SizedBox(height: 24),
+          HackerNewsCard(storiesFuture: storiesFuture),
+        ],
+      );
+    }
 
     return ListView(
       children: [
@@ -54,7 +74,8 @@ class CyberNewsPage extends StatelessWidget {
 }
 
 class RecentNewsCard extends StatelessWidget {
-  const RecentNewsCard({super.key});
+  const RecentNewsCard({super.key, this.newsStream});
+  final Stream<List<Map<String, dynamic>>>? newsStream;
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +83,15 @@ class RecentNewsCard extends StatelessWidget {
       title: LocalizationService.instance.translate('news_recent_title'),
       subtitle: LocalizationService.instance.translate('news_recent_subtitle'),
       child: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: FirebaseService.instance.getCyberNews(),
+        stream: newsStream ?? FirebaseService.instance.getCyberNews(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Text(
+              LocalizationService.instance.translate('dashboard_action_failed'),
+            );
           }
           final news = snapshot.data ?? [];
           if (news.isEmpty) {
@@ -92,7 +118,8 @@ class RecentNewsCard extends StatelessWidget {
 }
 
 class HackerNewsCard extends StatefulWidget {
-  const HackerNewsCard({super.key});
+  const HackerNewsCard({super.key, this.storiesFuture});
+  final Future<List<HackerNewsStory>>? storiesFuture;
 
   @override
   State<HackerNewsCard> createState() => _HackerNewsCardState();
@@ -104,7 +131,8 @@ class _HackerNewsCardState extends State<HackerNewsCard> {
   @override
   void initState() {
     super.initState();
-    _storiesFuture = HackerNewsService.instance.getTopStories();
+    _storiesFuture =
+        widget.storiesFuture ?? HackerNewsService.instance.getTopStories();
   }
 
   void _refreshStories() {

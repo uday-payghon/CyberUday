@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: cyber-uday-trusted-api
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+
+server:
+  port: ${PORT:8080}
+
+cyber-uday:
+  trusted-api:
+    local-test-auth:
+      enabled: false
+    local-test-backend-identity:
+      enabled: false
+    firebase-id-token:
+      enabled: false
+      project-id: ${CYBER_UDAY_TRUSTED_API_FIREBASE_PROJECT_ID:}
+      check-revoked: false

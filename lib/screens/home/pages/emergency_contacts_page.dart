@@ -2,16 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/home_shared_widgets.dart';
 import '../../../services/localization_service.dart';
+import '../../../core/cyber_design_system.dart';
+import '../../../core/localization/app_localizations_helper.dart';
 
 class EmergencyContactsPage extends StatelessWidget {
   const EmergencyContactsPage({super.key});
 
-  Future<void> _makePhoneCall(String phoneNumber) async {
+  Future<void> _makePhoneCall(BuildContext context, String phoneNumber) async {
     final Uri launchUri = Uri(scheme: 'tel', path: phoneNumber);
-    if (await canLaunchUrl(launchUri)) {
-      await launchUrl(launchUri);
-    } else {
-      throw 'Could not launch $launchUri';
+    try {
+      if (await canLaunchUrl(launchUri) && await launchUrl(launchUri)) return;
+    } catch (_) {
+      // A web browser may not have a telephone handler.
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            appLocalizationsFor(
+              LocalizationService.instance.currentLocale.value,
+            ).citizenCallUnavailable,
+          ),
+        ),
+      );
     }
   }
 
@@ -23,12 +36,19 @@ class EmergencyContactsPage extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         HeroBanner(
+          icon: Icons.emergency_outlined,
           title: LocalizationService.instance.translate('emergency_page_title'),
           subtitle: LocalizationService.instance.translate(
             'emergency_page_subtitle',
           ),
         ),
         const SizedBox(height: 32),
+        Text(
+          appLocalizationsFor(
+            LocalizationService.instance.currentLocale.value,
+          ).citizenLocalHelp,
+        ),
+        const SizedBox(height: 16),
         Wrap(
           spacing: 16,
           runSpacing: 16,
@@ -41,7 +61,7 @@ class EmergencyContactsPage extends StatelessWidget {
                       number: '100',
                       icon: Icons.local_police_rounded,
                       color: Colors.blueAccent,
-                      onTap: () => _makePhoneCall('100'),
+                      onTap: () => _makePhoneCall(context, '100'),
                     ),
                     _EmergencyCard(
                       title: LocalizationService.instance.translate(
@@ -50,7 +70,7 @@ class EmergencyContactsPage extends StatelessWidget {
                       number: '102',
                       icon: Icons.medical_services_rounded,
                       color: Colors.redAccent,
-                      onTap: () => _makePhoneCall('102'),
+                      onTap: () => _makePhoneCall(context, '102'),
                     ),
                     _EmergencyCard(
                       title: LocalizationService.instance.translate(
@@ -59,7 +79,7 @@ class EmergencyContactsPage extends StatelessWidget {
                       number: '101',
                       icon: Icons.fire_truck_rounded,
                       color: Colors.orangeAccent,
-                      onTap: () => _makePhoneCall('101'),
+                      onTap: () => _makePhoneCall(context, '101'),
                     ),
                     _EmergencyCard(
                       title: LocalizationService.instance.translate(
@@ -67,8 +87,8 @@ class EmergencyContactsPage extends StatelessWidget {
                       ),
                       number: '1930',
                       icon: Icons.security_rounded,
-                      color: const Color(0xFF3FFFD7),
-                      onTap: () => _makePhoneCall('1930'),
+                      color: CyberColors.brandAccent,
+                      onTap: () => _makePhoneCall(context, '1930'),
                     ),
                     _EmergencyCard(
                       title: LocalizationService.instance.translate(
@@ -77,7 +97,7 @@ class EmergencyContactsPage extends StatelessWidget {
                       number: '1091',
                       icon: Icons.woman_rounded,
                       color: Colors.pinkAccent,
-                      onTap: () => _makePhoneCall('1091'),
+                      onTap: () => _makePhoneCall(context, '1091'),
                     ),
                     _EmergencyCard(
                       title: LocalizationService.instance.translate(
@@ -85,8 +105,8 @@ class EmergencyContactsPage extends StatelessWidget {
                       ),
                       number: '1098',
                       icon: Icons.child_care_rounded,
-                      color: Colors.tealAccent,
-                      onTap: () => _makePhoneCall('1098'),
+                      color: CyberColors.brandAccent,
+                      onTap: () => _makePhoneCall(context, '1098'),
                     ),
                   ]
                   .map(
@@ -122,16 +142,18 @@ class _EmergencyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: CyberRadius.standardRadius,
       child: Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: const Color(0xFF10273A),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: CyberRadius.standardRadius,
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
           boxShadow: [
             BoxShadow(
-              color: color.withValues(alpha: 0.1),
+              color: CyberColors.border.withValues(alpha: 0.1),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -154,10 +176,10 @@ class _EmergencyCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(height: 4),
