@@ -12,9 +12,13 @@ import 'security_pipeline_config.dart';
 /// The parser reads ZIP metadata and only a small set of bounded entries. It
 /// never loads classes, invokes a process, installs an APK, or follows a URL.
 class LocalApkStaticAnalyzer implements ApkStaticAnalyzer {
-  const LocalApkStaticAnalyzer({this.config = const SecurityPipelineConfig()});
+  const LocalApkStaticAnalyzer({
+    this.config = const SecurityPipelineConfig(),
+    this.manifestOnly = false,
+  });
 
   final SecurityPipelineConfig config;
+  final bool manifestOnly;
 
   @override
   Future<ApkStaticAnalysisResult> analyze({
@@ -94,7 +98,7 @@ class LocalApkStaticAnalyzer implements ApkStaticAnalyzer {
     }
     final bool hasManifestEntry = zip.byName.containsKey('AndroidManifest.xml');
     final bool hasDexEntry = zip.entries.any(_isDexEntry);
-    if (!hasManifestEntry || !hasDexEntry) {
+    if (!hasManifestEntry || (!manifestOnly && !hasDexEntry)) {
       final String reason = !hasManifestEntry && !hasDexEntry
           ? 'AndroidManifest.xml and classes.dex are missing.'
           : !hasManifestEntry
@@ -164,6 +168,25 @@ class LocalApkStaticAnalyzer implements ApkStaticAnalyzer {
           'BACKUP_ENABLED: application allows backup; this is context, not proof of malware.',
         );
       }
+    }
+
+    if (manifestOnly) {
+      final status = manifest.valid && !zip.partial
+          ? ApkAnalysisStatus.complete
+          : ApkAnalysisStatus.partial;
+      return ApkStaticAnalysisResult(
+        status: status,
+        evidence: _freezeEvidence(evidence),
+        indicators: const [],
+        extractedUrls: const [],
+        textSamples: const [],
+        manifest: manifest.metadata,
+        dexCount: zip.entries.where(_isDexEntry).length,
+        nativeLibraries: const [],
+        signature: const ApkSignatureMetadata(present: false, entries: []),
+        timingsMs: {'total': total.elapsedMilliseconds},
+        error: manifest.valid ? null : manifest.reason,
+      );
     }
 
     final Stopwatch dexTimer = Stopwatch()..start();
@@ -434,8 +457,10 @@ class _ZipInspection {
     final int entryCount = _u16(bytes, eocd + 10);
     final int directorySize = _u32(bytes, eocd + 12);
     final int directoryOffset = _u32(bytes, eocd + 16);
+    final directoryEnd = directoryOffset + directorySize;
     if (entryCount > config.maxArchiveFiles ||
-        directoryOffset + directorySize > bytes.length) {
+        directoryEnd > eocd ||
+        _u16(bytes, eocd + 8) != entryCount) {
       return const _ZipInspection.invalid('ZIP resource limits were exceeded.');
     }
     final List<_ZipEntry> entries = <_ZipEntry>[];
@@ -444,7 +469,7 @@ class _ZipInspection {
     int total = 0;
     bool nested = false;
     for (int index = 0; index < entryCount; index++) {
-      if (cursor + 46 > bytes.length || _u32(bytes, cursor) != 0x02014b50) {
+      if (cursor + 46 > directoryEnd || _u32(bytes, cursor) != 0x02014b50) {
         return const _ZipInspection.invalid(
           'ZIP central directory entry is malformed.',
         );
@@ -456,7 +481,7 @@ class _ZipInspection {
       final int commentLength = _u16(bytes, cursor + 32);
       final int nameStart = cursor + 46;
       final int next = nameStart + nameLength + extraLength + commentLength;
-      if (next > bytes.length) {
+      if (next > directoryEnd) {
         return const _ZipInspection.invalid(
           'ZIP entry exceeds archive bounds.',
         );
@@ -468,6 +493,11 @@ class _ZipInspection {
       if (_unsafePath(name)) {
         return const _ZipInspection.invalid(
           'ZIP contains a path-traversal entry.',
+        );
+      }
+      if (byName.containsKey(name) || (_u16(bytes, cursor + 8) & 1) != 0) {
+        return const _ZipInspection.invalid(
+          'Duplicate or encrypted ZIP entries are unsupported.',
         );
       }
       if (compressed > config.maxArchiveSizeBytes ||
@@ -484,7 +514,8 @@ class _ZipInspection {
         uncompressedSize: uncompressed,
         localHeaderOffset: _u32(bytes, cursor + 42),
       );
-      if (entry.compressionMethod != 0 && entry.compressionMethod != 8) {
+      if (entry.localHeaderOffset >= directoryOffset ||
+          (entry.compressionMethod != 0 && entry.compressionMethod != 8)) {
         return const _ZipInspection.invalid(
           'ZIP compression method is unsupported.',
         );
@@ -495,7 +526,7 @@ class _ZipInspection {
       nested = nested || _isNestedArchiveName(name);
       cursor = next;
     }
-    final bool partial = nested;
+    final bool partial = nested || cursor != directoryEnd;
     return _ZipInspection(
       valid: true,
       entries: List<_ZipEntry>.unmodifiable(entries),
@@ -586,7 +617,10 @@ class _ManifestInspection {
   final String reason;
 
   static _ManifestInspection parse(Uint8List bytes) {
-    if (bytes.length < 8 || _u16(bytes, 0) != 0x0003) {
+    if (bytes.length < 8 ||
+        _u16(bytes, 0) != 0x0003 ||
+        _u16(bytes, 2) < 8 ||
+        _u32(bytes, 4) != bytes.length) {
       return const _ManifestInspection.invalid(
         'AndroidManifest.xml is not binary XML.',
       );
@@ -605,6 +639,7 @@ class _ManifestInspection {
     bool? debuggable;
     bool? allowBackup;
     final List<String> stack = <String>[];
+    var sawRoot = false;
     int offset = _u16(bytes, 2);
     while (offset + 8 <= bytes.length) {
       final int type = _u16(bytes, offset);
@@ -617,35 +652,52 @@ class _ManifestInspection {
           'Binary XML chunk bounds are invalid.',
         );
       }
-      if (type == 0x0102 && headerSize >= 36) {
-        final int nameIndex = _u32(bytes, offset + 20);
-        final String element = pool.value(nameIndex) ?? 'unknown';
-        final Map<String, Object?> attrs = _attributes(
-          bytes,
-          offset,
-          headerSize,
-          pool,
-        );
-        final String normalized = _shortName(element);
+      final extension = offset + headerSize;
+      final end = offset + chunkSize;
+      if (type == 0x0102) {
+        if (headerSize < 16 || extension + 20 > end || stack.length >= 128) {
+          return const _ManifestInspection.invalid(
+            'Binary XML start element is incomplete.',
+          );
+        }
+        final normalized = _xmlElement(bytes, extension, pool);
+        final attrs = _attributes(bytes, extension, end, pool);
+        if (normalized == null ||
+            attrs == null ||
+            (stack.isEmpty && (sawRoot || normalized != 'manifest'))) {
+          return const _ManifestInspection.invalid(
+            'Binary XML element or attributes are invalid.',
+          );
+        }
+        final parent = stack.lastOrNull;
         stack.add(normalized);
-        if (normalized == 'manifest') {
-          packageName = attrs['package'] as String? ?? packageName;
-          versionCode = _valueString(attrs, 'versionCode') ?? versionCode;
-          versionName = _valueString(attrs, 'versionName') ?? versionName;
-        } else if (normalized == 'uses-permission' ||
-            normalized == 'uses-permission-sdk-23') {
+        if (parent == null) {
+          sawRoot = true;
+          final value = attrs['package'];
+          packageName = value is String && value.isNotEmpty ? value : null;
+          versionCode = _valueString(attrs, 'versionCode');
+          versionName = _valueString(attrs, 'versionName');
+        } else if (stack.length == 2 &&
+            (normalized == 'uses-permission' ||
+                normalized == 'uses-permission-sdk-23' ||
+                normalized == 'uses-permission-sdk-m')) {
           final String? permission = _valueString(attrs, 'name');
-          if (permission != null && permission.isNotEmpty) {
-            permissions.add(permission);
+          if (permission == null || permission.isEmpty) {
+            return const _ManifestInspection.invalid(
+              'A permission declaration has no readable name.',
+            );
           }
-        } else if (normalized == 'uses-sdk') {
+          permissions.add(permission);
+        } else if (stack.length == 2 && normalized == 'uses-sdk') {
           minSdk = _valueString(attrs, 'minSdkVersion') ?? minSdk;
           targetSdk = _valueString(attrs, 'targetSdkVersion') ?? targetSdk;
-        } else if (normalized == 'application') {
+        } else if (stack.length == 2 && normalized == 'application') {
           label = _valueString(attrs, 'label') ?? label;
           debuggable = _boolValue(attrs['debuggable']) ?? debuggable;
           allowBackup = _boolValue(attrs['allowBackup']) ?? allowBackup;
-        } else if (_componentTypes.contains(normalized)) {
+        } else if (stack.length == 3 &&
+            parent == 'application' &&
+            _componentTypes.contains(normalized)) {
           final _OpenComponent component = _OpenComponent(
             type: normalized,
             name: _valueString(attrs, 'name') ?? 'unknown',
@@ -655,10 +707,19 @@ class _ManifestInspection {
         } else if (normalized == 'intent-filter' && open.isNotEmpty) {
           open.last.intentFilterCount++;
         }
-      } else if (type == 0x0103 && headerSize >= 24) {
-        final int nameIndex = _u32(bytes, offset + 20);
-        final String element = _shortName(pool.value(nameIndex) ?? '');
-        if (_componentTypes.contains(element) && open.isNotEmpty) {
+      } else if (type == 0x0103) {
+        if (headerSize < 16 ||
+            extension + 8 > end ||
+            stack.isEmpty ||
+            _xmlElement(bytes, extension, pool) != stack.last) {
+          return const _ManifestInspection.invalid(
+            'Binary XML end element does not match.',
+          );
+        }
+        final element = stack.last;
+        if (stack.length == 3 &&
+            _componentTypes.contains(element) &&
+            open.isNotEmpty) {
           final _OpenComponent component = open.removeLast();
           components.add(
             ApkComponentMetadata(
@@ -669,11 +730,11 @@ class _ManifestInspection {
             ),
           );
         }
-        if (stack.isNotEmpty) stack.removeLast();
+        stack.removeLast();
       }
       offset += chunkSize;
     }
-    if (stack.isNotEmpty) {
+    if (stack.isNotEmpty || offset != bytes.length || packageName == null) {
       return const _ManifestInspection.invalid(
         'Binary XML element stack is incomplete.',
       );
@@ -727,7 +788,9 @@ class _StringPool {
       final int type = _u16(bytes, offset);
       final int headerSize = _u16(bytes, offset + 2);
       final int chunkSize = _u32(bytes, offset + 4);
-      if (chunkSize < headerSize || offset + chunkSize > bytes.length) {
+      if (headerSize < 8 ||
+          chunkSize < headerSize ||
+          offset + chunkSize > bytes.length) {
         return const _StringPool.invalid(
           'Binary XML string-pool bounds are invalid.',
         );
@@ -739,30 +802,53 @@ class _StringPool {
           );
         }
         final int count = _u32(bytes, offset + 8);
+        final int styleCount = _u32(bytes, offset + 12);
         final int flags = _u32(bytes, offset + 16);
         final int stringsOffset = _u32(bytes, offset + 20);
+        final int stylesOffset = _u32(bytes, offset + 24);
         final int offsetsStart = offset + headerSize;
         final int stringsStart = offset + stringsOffset;
+        final int stringsEnd = stylesOffset == 0
+            ? offset + chunkSize
+            : offset + stylesOffset;
         if (count > 50000 ||
-            offsetsStart + count * 4 > bytes.length ||
-            stringsStart > bytes.length) {
+            offsetsStart + (count + styleCount) * 4 > stringsStart ||
+            stringsStart > stringsEnd ||
+            stringsEnd > offset + chunkSize) {
           return const _StringPool.invalid(
             'Binary XML string pool exceeds limits.',
           );
         }
         final bool utf8 = flags & 0x100 != 0;
         final List<String> values = <String>[];
+        final boundedStrings = Uint8List.sublistView(
+          bytes,
+          stringsStart,
+          stringsEnd,
+        );
+        final decoded = <int, String>{};
+        var decodedUnits = 0;
         for (int index = 0; index < count; index++) {
           final int relative = _u32(bytes, offsetsStart + index * 4);
-          final int start = stringsStart + relative;
-          if (start < stringsStart || start >= bytes.length) {
-            values.add('');
-            continue;
+          if (relative >= boundedStrings.length) {
+            return const _StringPool.invalid(
+              'Binary XML string offset is invalid.',
+            );
           }
-          final String? value = utf8
-              ? _decodeUtf8String(bytes, start)
-              : _decodeUtf16String(bytes, start);
-          values.add(value ?? '');
+          var value = decoded[relative];
+          if (value == null) {
+            value = utf8
+                ? _decodeUtf8String(boundedStrings, relative)
+                : _decodeUtf16String(boundedStrings, relative);
+            if (value == null ||
+                (decodedUnits += value.length) > 2 * 1024 * 1024) {
+              return const _StringPool.invalid(
+                'Binary XML string data exceeds limits.',
+              );
+            }
+            decoded[relative] = value;
+          }
+          values.add(value);
         }
         return _StringPool(true, List<String>.unmodifiable(values), '');
       }
@@ -971,24 +1057,44 @@ bool? _boolValue(Object? value) {
   return null;
 }
 
-Map<String, Object?> _attributes(
+const _androidXmlNamespace = 'http://schemas.android.com/apk/res/android';
+
+String? _xmlElement(Uint8List bytes, int extension, _StringPool pool) {
+  final name = pool.value(_u32(bytes, extension + 4));
+  if (name == null || name.isEmpty) return null;
+  final namespace = _u32(bytes, extension);
+  return namespace == 0xffffffff ? name : '$namespace:$name';
+}
+
+Map<String, Object?>? _attributes(
   Uint8List bytes,
-  int offset,
-  int headerSize,
+  int extension,
+  int end,
   _StringPool pool,
 ) {
-  if (offset + 36 > bytes.length) return const <String, Object?>{};
-  final int attributeStart = _u16(bytes, offset + 24);
-  final int attributeSize = _u16(bytes, offset + 26);
-  final int count = _u16(bytes, offset + 28);
-  final int start = offset + attributeStart;
-  if (attributeSize < 20 || start + count * attributeSize > bytes.length) {
-    return const <String, Object?>{};
+  // Android's attribute offset is relative to the element extension, not the chunk.
+  final int attributeStart = _u16(bytes, extension + 8);
+  final int attributeSize = _u16(bytes, extension + 10);
+  final int count = _u16(bytes, extension + 12);
+  final int start = extension + attributeStart;
+  if (attributeStart < 20 ||
+      attributeSize < 20 ||
+      count > 256 ||
+      start + count * attributeSize > end) {
+    return null;
   }
   final Map<String, Object?> values = <String, Object?>{};
   for (int index = 0; index < count; index++) {
     final int cursor = start + index * attributeSize;
-    final String name = _shortName(pool.value(_u32(bytes, cursor + 4)) ?? '');
+    final namespace = _u32(bytes, cursor);
+    final name = pool.value(_u32(bytes, cursor + 4));
+    if (name == null || name.isEmpty) return null;
+    if (name == 'package'
+        ? namespace != 0xffffffff
+        : pool.value(namespace) != _androidXmlNamespace) {
+      continue;
+    }
+    if (values.containsKey(name)) return null;
     final int rawValue = _u32(bytes, cursor + 8);
     final int dataType = bytes[cursor + 15];
     final int data = _u32(bytes, cursor + 16);
@@ -998,7 +1104,9 @@ Map<String, Object?> _attributes(
         ? pool.value(data)
         : dataType == 0x12
         ? data != 0
-        : data;
+        : dataType == 0x10 || dataType == 0x11
+        ? data
+        : null;
     values[name] = value;
   }
   return values;
@@ -1011,7 +1119,10 @@ String? _decodeUtf8String(Uint8List bytes, int start) {
   final ({int value, int next})? length = _readLength8(bytes, start);
   if (length == null) return null;
   final ({int value, int next})? byteLength = _readLength8(bytes, length.next);
-  if (byteLength == null || byteLength.next + byteLength.value > bytes.length) {
+  if (byteLength == null ||
+      byteLength.value > 16384 ||
+      byteLength.next + byteLength.value >= bytes.length ||
+      bytes[byteLength.next + byteLength.value] != 0) {
     return null;
   }
   return utf8.decode(
@@ -1022,7 +1133,10 @@ String? _decodeUtf8String(Uint8List bytes, int start) {
 
 String? _decodeUtf16String(Uint8List bytes, int start) {
   final ({int value, int next})? length = _readLength16(bytes, start);
-  if (length == null || length.next + length.value * 2 > bytes.length) {
+  if (length == null ||
+      length.value > 8192 ||
+      length.next + length.value * 2 + 2 > bytes.length ||
+      _u16(bytes, length.next + length.value * 2) != 0) {
     return null;
   }
   final List<int> units = <int>[];

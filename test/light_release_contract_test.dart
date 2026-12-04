@@ -11,35 +11,25 @@ void main() {
     expect(cyberUdayBrowserTitle, 'Cyber Uday – A Digital Bodyguard');
   });
 
-  testWidgets('login remains light inside an ambient dark host', (
+  testWidgets('login respects the selected dark theme', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(theme: ThemeData.dark(), home: const LoginScreen()),
     );
 
-    expect(
-      find.byWidgetPredicate(
-        (Widget widget) =>
-            widget is Theme && widget.data.brightness == Brightness.light,
-      ),
-      findsAtLeastNWidgets(1),
-    );
+    final field = tester.element(find.byType(TextField).first);
+    expect(Theme.of(field).brightness, Brightness.dark);
   });
 
-  testWidgets('sign up remains light inside an ambient dark host', (
+  testWidgets('sign up respects the selected dark theme', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(theme: ThemeData.dark(), home: const SignUpScreen()),
     );
 
-    expect(
-      find.byWidgetPredicate(
-        (Widget widget) =>
-            widget is Theme && widget.data.brightness == Brightness.light,
-      ),
-      findsAtLeastNWidgets(1),
-    );
+    final field = tester.element(find.byType(TextField).first);
+    expect(Theme.of(field).brightness, Brightness.dark);
   });
 }

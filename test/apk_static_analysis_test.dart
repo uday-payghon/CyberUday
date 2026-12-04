@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cyberuday/models/incoming_share_payload.dart';
+import 'package:cyberuday/services/accessible_file_review.dart';
 import 'package:cyberuday/services/apk_static_analysis.dart';
 import 'package:cyberuday/services/file_type_inspector.dart';
 import 'package:cyberuday/services/quarantine_storage.dart';
@@ -58,6 +59,43 @@ void main() {
     );
     expect(result.indicators, isEmpty);
   });
+
+  test(
+    'file review reads manifest-only APK metadata without treating markers as a verified signature',
+    () async {
+      final file = File('${temp.path}/resource-only.apk');
+      await file.writeAsBytes(
+        _zip({
+          'AndroidManifest.xml': _manifest(
+            permissions: ['android.permission.CAMERA'],
+          ),
+          'META-INF/fixture.RSA': [1, 2, 3],
+        }),
+      );
+      final result = await inspectStagedFile((
+        reference: file.path,
+        name: 'resource-only.apk',
+        size: await file.length(),
+        zip: true,
+        mime: null,
+      ));
+      expect(result.kind, FileReviewKind.apk);
+      expect(result.manifest?.packageName, 'com.example.sample');
+      expect(result.manifest?.permissions, ['android.permission.CAMERA']);
+      expect(result.signature, isNull);
+      expect(result.sha256, matches(RegExp(r'^[a-f0-9]{64}$')));
+      final review = result.withSignature(
+        const ApkCheck(ApkVerificationStatus.notVerified, sdk: 35),
+      );
+      expect(review.status, FileInspectionStatus.partial);
+      expect(
+        review.toReport().reportText,
+        contains('notVerified (Android API 35)'),
+      );
+      expect(review.toReport().reportText, isNot(contains(temp.path)));
+      expect(review.toReport().verdict, 'unknown');
+    },
+  );
 
   test(
     'contextual permission combinations become structured indicators',
@@ -281,6 +319,7 @@ List<int> _manifest({required List<String> permissions}) {
     'Sample',
     '1.0',
     'com.example.MainActivity',
+    'http://schemas.android.com/apk/res/android',
     ...permissions,
   ];
   final Map<String, int> index = <String, int>{
@@ -359,13 +398,13 @@ _Attr _boolAttr(String name, bool value, Map<String, int> index) =>
 List<int> _start(String name, Map<String, int> index, List<_Attr> attrs) {
   final List<int> result = <int>[
     ..._u16(0x0102),
-    ..._u16(36),
+    ..._u16(16),
     ..._u32(36 + attrs.length * 20),
     ..._u32(1),
     ..._u32(0xffffffff),
     ..._u32(0xffffffff),
     ..._u32(index[name]!),
-    ..._u16(36),
+    ..._u16(20),
     ..._u16(20),
     ..._u16(attrs.length),
     ..._u16(0),
@@ -378,7 +417,11 @@ List<int> _start(String name, Map<String, int> index, List<_Attr> attrs) {
       throw StateError('Missing attribute name: ${attr.name}');
     }
     result.addAll(<int>[
-      ..._u32(0xffffffff),
+      ..._u32(
+        attr.name == 'package'
+            ? 0xffffffff
+            : index['http://schemas.android.com/apk/res/android']!,
+      ),
       ..._u32(nameIndex),
       ..._u32(attr.raw),
       ..._u16(8),
@@ -392,7 +435,7 @@ List<int> _start(String name, Map<String, int> index, List<_Attr> attrs) {
 
 List<int> _end(String name, Map<String, int> index) => <int>[
   ..._u16(0x0103),
-  ..._u16(24),
+  ..._u16(16),
   ..._u32(24),
   ..._u32(1),
   ..._u32(0xffffffff),

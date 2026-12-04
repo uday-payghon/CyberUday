@@ -5,9 +5,11 @@ import 'security_pipeline_config.dart';
 class LocalArchiveStaticAnalyzer implements ArchiveStaticAnalyzer {
   const LocalArchiveStaticAnalyzer({
     this.config = const SecurityPipelineConfig(),
+    this.inventoryOnly = false,
   });
 
   final SecurityPipelineConfig config;
+  final bool inventoryOnly;
 
   @override
   Future<ArchiveStaticAnalysisResult> analyze({

@@ -2,9 +2,13 @@ import 'apk_static_analysis_models.dart';
 import 'security_pipeline_config.dart';
 
 class LocalApkStaticAnalyzer implements ApkStaticAnalyzer {
-  const LocalApkStaticAnalyzer({this.config = const SecurityPipelineConfig()});
+  const LocalApkStaticAnalyzer({
+    this.config = const SecurityPipelineConfig(),
+    this.manifestOnly = false,
+  });
 
   final SecurityPipelineConfig config;
+  final bool manifestOnly;
 
   @override
   Future<ApkStaticAnalysisResult> analyze({

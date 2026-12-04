@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +27,7 @@ class AuthService {
       '1010516097616-dc1lrqm5c15nsf5cj72k681eh3jugvpv.apps.googleusercontent.com';
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  bool _googleSignInPending = false;
 
   GoogleSignIn get _googleSignIn {
     if (defaultTargetPlatform == TargetPlatform.iOS ||
@@ -55,11 +58,13 @@ class AuthService {
       );
     }
 
+    // This is a latency optimization, not a prerequisite for opening the
+    // login screen. Firebase still applies its configured checks at sign-in.
+    unawaited(_warmUpSecurityConfig());
+  }
+
+  Future<void> _warmUpSecurityConfig() async {
     try {
-      // Firebase Auth fetches the project-managed reCAPTCHA Enterprise
-      // configuration for email/password operations when it is enabled in
-      // Identity Platform. The SDK owns the token lifecycle; no secret or
-      // manual checkbox is required in the Flutter UI.
       await _auth.initializeRecaptchaConfig();
     } on FirebaseAuthException catch (error) {
       debugPrint('Firebase Auth security setup failed: ${error.code}');
@@ -69,6 +74,13 @@ class AuthService {
   }
 
   Future<UserCredential> signInWithGoogle() async {
+    if (_googleSignInPending) {
+      throw const AuthFailure(
+        'Google sign-in is already in progress.',
+        code: 'cancelled-popup-request',
+      );
+    }
+    _googleSignInPending = true;
     try {
       if (kIsWeb) {
         return await _signInWithGoogleWeb();
@@ -102,6 +114,7 @@ class AuthService {
         return await _auth.signInWithCredential(credential);
       }
     } on FirebaseAuthException catch (error) {
+      if (kDebugMode) debugPrint('Google sign-in Firebase code: ${error.code}');
       throw AuthFailure(_firebaseMessage(error), code: error.code);
     } on PlatformException catch (error) {
       if (error.code == 'sign_in_canceled') {
@@ -129,6 +142,8 @@ class AuthService {
         'Unable to sign in with Google.',
         code: 'google-failed',
       );
+    } finally {
+      _googleSignInPending = false;
     }
   }
 
@@ -138,21 +153,9 @@ class AuthService {
       ..addScope('profile')
       ..setCustomParameters({'prompt': 'select_account'});
 
-    try {
-      return await _auth.signInWithPopup(googleProvider);
-    } on FirebaseAuthException catch (error) {
-      const Set<String> redirectCodes = <String>{
-        'popup-blocked',
-        'operation-not-supported-in-this-environment',
-      };
-      if (!redirectCodes.contains(error.code)) rethrow;
-
-      await _auth.signInWithRedirect(googleProvider);
-      throw const AuthFailure(
-        'Redirecting to Google sign-in.',
-        code: 'google-redirect-started',
-      );
-    }
+    // Keep the original SDK error rather than masking it with a second,
+    // cross-origin redirect attempt when the browser rejects the popup.
+    return _auth.signInWithPopup(googleProvider);
   }
 
   Future<UserCredential> login({

@@ -1,11 +1,20 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/cyber_design_system.dart';
-import '../../../services/firebase_service.dart';
+import '../../../core/localization/app_localizations_helper.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../../models/threat_analysis.dart';
+import '../../../services/citizen_firebase_boundary.dart';
 import '../../../services/hacker_news_service.dart';
 import '../../../services/localization_service.dart';
+import '../citizen_safety_session.dart';
+import '../widgets/citizen_learning_widgets.dart';
 import '../widgets/cyber_news_preview.dart';
+import '../widgets/premium_citizen_style.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({
@@ -14,676 +23,780 @@ class DashboardPage extends StatelessWidget {
     required this.onNavigate,
     this.onDevelopersTap,
     this.latestNewsFuture,
+    this.session,
+    this.localPhoto,
   });
 
   final User? user;
   final ValueChanged<int> onNavigate;
   final VoidCallback? onDevelopersTap;
   final Future<List<HackerNewsStory>>? latestNewsFuture;
+  final CitizenSafetySession? session;
+  final Uint8List? localPhoto;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData productTheme = CyberTheme.lightTheme;
-    return Theme(
-      data: productTheme,
-      child: Builder(
-        builder: (context) {
-          final String name = _displayName(user);
-          final String greeting = LocalizationService.instance.translate(
-            'dashboard_greeting',
-          );
-
-          return ListView(
-            padding: CyberSpacing.pagePadding,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: CyberDimensions.maxContentWidth,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$greeting, $name',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.xs),
-                    Text(
-                      LocalizationService.instance.translate('dashboard_intro'),
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.68),
-                      ),
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    const _ProtectionOverview(),
-                    CyberSpacing.vertical(CyberSpacing.section),
-                    _SectionHeading(
-                      title: LocalizationService.instance.translate(
-                        'dashboard_quick_actions',
-                      ),
-                      subtitle: LocalizationService.instance.translate(
-                        'dashboard_quick_actions_subtitle',
-                      ),
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    _QuickActions(onNavigate: onNavigate),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    _EmergencyAction(
-                      onPressed: () => _confirmEmergency(context),
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    _SectionHeading(
-                      title: LocalizationService.instance.translate(
-                        'dashboard_activity_title',
-                      ),
-                      subtitle: LocalizationService.instance.translate(
-                        'dashboard_activity_subtitle',
-                      ),
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    const _EmptyActivityCard(),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    _BankSecurityTeaser(onTap: () => onNavigate(4)),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    CyberNewsPreview(
-                      onViewAll: () => onNavigate(5),
-                      storiesFuture: latestNewsFuture,
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.xl),
-                    _SectionHeading(
-                      title: LocalizationService.instance.translate(
-                        'dashboard_services_title',
-                      ),
-                      subtitle: LocalizationService.instance.translate(
-                        'dashboard_services_subtitle',
-                      ),
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    _AdditionalServices(
-                      onNavigate: onNavigate,
-                      onDevelopersTap: onDevelopersTap,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _confirmEmergency(BuildContext context) async {
-    final String platform = Theme.of(context).platform.toString();
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(LocalizationService.instance.translate('hacked_title')),
-        content: Text(LocalizationService.instance.translate('hacked_desc')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(LocalizationService.instance.translate('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            child: Text(LocalizationService.instance.translate('hacked_btn')),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    try {
-      await FirebaseService.instance.logEmergencyAction('I AM HACKED', {
-        'platform': platform,
-        'context': 'Citizen Dashboard Emergency Action',
-        'isEmergency': true,
-      });
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              LocalizationService.instance.translate(
-                'dashboard_emergency_logged',
-              ),
-            ),
-          ),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              LocalizationService.instance.translate('dashboard_action_failed'),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
-  static String _displayName(User? user) {
-    final String? displayName = user?.displayName?.trim();
-    if (displayName != null && displayName.isNotEmpty) return displayName;
-    final String? email = user?.email?.trim();
-    if (email == null || email.isEmpty) return 'there';
-    return email.split('@').first;
-  }
-}
-
-class _ProtectionOverview extends StatelessWidget {
-  const _ProtectionOverview();
-
-  @override
-  Widget build(BuildContext context) {
-    return CyberCard(
-      variant: CyberCardVariant.status,
-      padding: const EdgeInsets.all(CyberSpacing.xl),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bool compact = constraints.maxWidth < 620;
-          final Widget copy = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                LocalizationService.instance.translate(
-                  'dashboard_protection_title',
-                ),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              CyberSpacing.vertical(CyberSpacing.xs),
-              Text(
-                LocalizationService.instance.translate(
-                  'dashboard_protection_description',
-                ),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.68),
-                ),
-              ),
-            ],
-          );
-          final Widget status = CyberStatusIndicator(
-            status: CyberStatus.neutral,
-            label: LocalizationService.instance.translate(
-              'dashboard_protection_status',
-            ),
-          );
-
-          return compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ProtectionIcon(),
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    copy,
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    status,
-                  ],
-                )
-              : Row(
-                  children: [
-                    _ProtectionIcon(),
-                    CyberSpacing.horizontal(CyberSpacing.lg),
-                    Expanded(child: copy),
-                    CyberSpacing.horizontal(CyberSpacing.lg),
-                    status,
-                  ],
-                );
-        },
-      ),
-    );
-  }
-}
-
-class _ProtectionIcon extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer,
-        borderRadius: CyberRadius.standardRadius,
-      ),
-      child: Icon(
-        Icons.shield_outlined,
-        color: theme.colorScheme.secondary,
-        size: CyberDimensions.iconLarge,
-      ),
-    );
-  }
-}
-
-class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.onNavigate});
-
-  final ValueChanged<int> onNavigate;
-
-  @override
-  Widget build(BuildContext context) {
+    final locales = LocalizationService.instance;
+    final l = appLocalizationsFor(locales.currentLocale.value);
+    final displayName = user?.displayName?.trim();
+    final emailName = user?.email?.split('@').first.trim();
+    final fallbackName = l.premiumGuest;
+    final name = displayName != null && displayName.isNotEmpty
+        ? displayName
+        : emailName != null && emailName.isNotEmpty
+        ? emailName
+        : fallbackName;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final int columns = constraints.maxWidth >= 900
-            ? 4
-            : constraints.maxWidth >= 560
-            ? 2
-            : 1;
-        final double width =
-            (constraints.maxWidth - ((columns - 1) * CyberSpacing.md)) /
-            columns;
+        final width = constraints.maxWidth;
+        final pad = width < 500 ? 14.0 : 22.0;
+        final activity = session;
+        final page = Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1480),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(pad, 14, pad, 72),
+              children: [
+                _Hero(
+                  title: '${locales.translate('dashboard_greeting')}, $name',
+                  tagline: locales.translate('dashboard_intro'),
+                  actionLabel: l.premiumProtect,
+                  onScan: () => onNavigate(1),
+                  identityPhoto: localPhoto == null
+                      ? null
+                      : CyberAccountAvatar(
+                          displayName: user?.displayName,
+                          localPhoto: localPhoto,
+                          semanticLabel: l.profAvatar,
+                          radius: 12,
+                        ),
+                ),
+                const SizedBox(height: 18),
+                CitizenSectionTitle(
+                  locales.translate('dashboard_quick_actions'),
+                ),
+                const SizedBox(height: 12),
+                _QuickActions(onNavigate: onNavigate),
+                const SizedBox(height: 18),
+                _DashboardRow(
+                  first: _Overview(l, activity),
+                  second: _ActivityBuilder(
+                    activity,
+                    builder: (_) => SafetyProgressCard(l, activity),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _DashboardRow(
+                  first: _FeaturedTip(l),
+                  second: activity == null
+                      ? const SizedBox.shrink()
+                      : SafetyLessonCard(
+                          l: l,
+                          session: activity,
+                          featured: true,
+                        ),
+                ),
+                const SizedBox(height: 18),
+                _DashboardRow(
+                  first: _RecentActivity(l, activity),
+                  second: SafetyInsights(l),
+                ),
+                const SizedBox(height: 22),
+                CyberNewsPreview(
+                  onViewAll: () => onNavigate(5),
+                  storiesFuture: latestNewsFuture,
+                ),
+                if (onDevelopersTap != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: onDevelopersTap,
+                      child: Text(locales.translate('developers')),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+        return page;
+      },
+    );
+  }
+}
 
-        final List<_DashboardAction> actions = [
-          _DashboardAction(
-            label: LocalizationService.instance.translate(
-              'dashboard_action_scanner',
-            ),
-            description: LocalizationService.instance.translate(
-              'dashboard_action_scanner_description',
-            ),
-            icon: Icons.travel_explore_rounded,
-            onTap: () => onNavigate(1),
-          ),
-          _DashboardAction(
-            label: LocalizationService.instance.translate(
-              'dashboard_action_report',
-            ),
-            description: LocalizationService.instance.translate(
-              'dashboard_action_report_description',
-            ),
-            icon: Icons.campaign_rounded,
-            onTap: () => onNavigate(3),
-          ),
-          _DashboardAction(
-            label: LocalizationService.instance.translate(
-              'dashboard_action_emergency',
-            ),
-            description: LocalizationService.instance.translate(
-              'dashboard_action_emergency_description',
-            ),
-            icon: Icons.emergency_rounded,
-            onTap: () => onNavigate(2),
-            variant: CyberCardVariant.emergency,
-          ),
-        ];
+class _DashboardRow extends StatelessWidget {
+  const _DashboardRow({required this.first, required this.second});
+  final Widget first;
+  final Widget second;
 
-        return Wrap(
-          spacing: CyberSpacing.md,
-          runSpacing: CyberSpacing.md,
-          children: actions
-              .map((action) => SizedBox(width: width, child: action))
-              .toList(),
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxWidth >= 730
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 11, child: first),
+              const SizedBox(width: 16),
+              Expanded(flex: 10, child: second),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, const SizedBox(height: 14), second],
+          ),
+  );
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.title,
+    required this.tagline,
+    required this.actionLabel,
+    required this.onScan,
+    this.identityPhoto,
+  });
+  final String title;
+  final String tagline;
+  final String actionLabel;
+  final VoidCallback onScan;
+  final Widget? identityPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 520;
+        final artWidth = compact
+            ? 112.0
+            : math.min(450.0, constraints.maxWidth * .42);
+        return ClipRRect(
+          borderRadius: CitizenPalette.radius,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  CitizenPalette.adaptiveSurface(
+                    context,
+                    const Color(0xFFF0FBF9),
+                  ),
+                  CitizenPalette.adaptiveSurface(
+                    context,
+                    const Color(0xFFDDF5F2),
+                  ),
+                  CitizenPalette.adaptiveSurface(
+                    context,
+                    const Color(0xFFACE7E7),
+                  ),
+                ],
+              ),
+            ),
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(painter: CitizenWaveArtwork()),
+                  ),
+                ),
+                Positioned(
+                  right: compact ? -8 : 6,
+                  top: compact ? 0 : -22,
+                  bottom: compact ? 0 : -15,
+                  width: artWidth,
+                  child: IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: reducedMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 1200),
+                      curve: Curves.easeOutCubic,
+                      child: Image.asset(
+                        'assets/premium_security_laptop.png',
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                      ),
+                      builder: (context, value, child) => Stack(
+                        fit: StackFit.expand,
+                        alignment: Alignment.center,
+                        children: [
+                          Transform.translate(
+                            offset: Offset(0, 7 * (1 - value)),
+                            child: Opacity(
+                              opacity: .7 + .3 * value,
+                              child: child,
+                            ),
+                          ),
+                          if (!compact)
+                            CustomPaint(painter: _OrbitAccent(value)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 16 : 28,
+                    compact ? 17 : 20,
+                    artWidth * (compact ? .82 : .94),
+                    compact ? 17 : 20,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          identityPhoto ?? const CitizenBrandMark(size: 24),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              'Cyber Uday',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: CitizenPalette.accentFor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            color: CitizenPalette.inkFor(context),
+                            fontWeight: FontWeight.w800,
+                            fontSize: compact ? 25 : 32,
+                            height: 1.11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        tagline,
+                        style: TextStyle(
+                          color: CitizenPalette.inkFor(context),
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 13),
+                      FilledButton.icon(
+                        onPressed: onScan,
+                        icon: const Icon(Icons.radar_outlined),
+                        label: Text(actionLabel),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: CitizenPalette.deep,
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
   }
 }
 
-class _DashboardAction extends StatelessWidget {
-  const _DashboardAction({
-    required this.label,
-    required this.description,
-    required this.icon,
-    required this.onTap,
-    this.variant = CyberCardVariant.action,
-  });
-
-  final String label;
-  final String description;
-  final IconData icon;
-  final VoidCallback onTap;
-  final CyberCardVariant variant;
+class _QuickActions extends StatelessWidget {
+  const _QuickActions({required this.onNavigate});
+  final ValueChanged<int> onNavigate;
 
   @override
   Widget build(BuildContext context) {
-    final bool danger = variant == CyberCardVariant.emergency;
-    return CyberCard(
-      variant: variant,
-      onTap: onTap,
-      semanticLabel: label,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: danger
-                  ? Theme.of(context).colorScheme.errorContainer
-                  : Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: CyberRadius.standardRadius,
-            ),
-            child: Icon(
-              icon,
-              color: danger
-                  ? Theme.of(context).colorScheme.error
-                  : Theme.of(context).colorScheme.secondary,
-              size: CyberDimensions.iconLarge,
-            ),
-          ),
-          CyberSpacing.vertical(CyberSpacing.md),
-          Text(label, style: Theme.of(context).textTheme.titleMedium),
-          CyberSpacing.vertical(CyberSpacing.xs),
-          Text(
-            description,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.68),
-            ),
-          ),
-        ],
+    String t(String key) => LocalizationService.instance.translate(key);
+    final l = appLocalizationsFor(
+      LocalizationService.instance.currentLocale.value,
+    );
+    final actions = [
+      (
+        title: t('dashboard_action_scanner'),
+        body: l.premiumScannerAction,
+        icon: Icons.radar_rounded,
+        index: 1,
+        color: CitizenPalette.teal,
+        fill: CitizenPalette.aqua,
+        backdrop: const Color(0xFFF1FCFA),
       ),
+      (
+        title: t('dashboard_action_report'),
+        body: l.premiumDraftAction,
+        icon: Icons.campaign_outlined,
+        index: 3,
+        color: CitizenPalette.deep,
+        fill: const Color(0xFFD7EFEE),
+        backdrop: const Color(0xFFF2FAFC),
+      ),
+      (
+        title: t('dashboard_action_emergency'),
+        body: t('dashboard_get_help'),
+        icon: Icons.emergency_outlined,
+        index: 2,
+        color: CitizenPalette.coral,
+        fill: const Color(0xFFFFDDD4),
+        backdrop: const Color(0xFFFFF3F0),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tiled = constraints.maxWidth >= 680;
+        final width = tiled
+            ? (constraints.maxWidth - 26) / 3
+            : constraints.maxWidth;
+        return Wrap(
+          spacing: 13,
+          runSpacing: 10,
+          children: [
+            for (final (i, action) in actions.indexed)
+              SizedBox(
+                width: width,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: CyberMotion.duration(
+                    context,
+                    Duration(milliseconds: 220 + 65 * i),
+                  ),
+                  builder: (context, completion, child) => Opacity(
+                    opacity: completion,
+                    child: Transform.translate(
+                      offset: Offset(0, 6 * (1 - completion)),
+                      child: child,
+                    ),
+                  ),
+                  child: _QuickAction(
+                    title: action.title,
+                    body: action.body,
+                    icon: action.icon,
+                    color: action.color,
+                    fill: action.fill,
+                    backdrop: action.backdrop,
+                    onTap: () => onNavigate(action.index),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _EmergencyAction extends StatelessWidget {
-  const _EmergencyAction({required this.onPressed});
-
-  final VoidCallback onPressed;
+/// Brief orbital highlight, then a static decorative line with no idle ticker.
+class _OrbitAccent extends CustomPainter {
+  const _OrbitAccent(this.progress);
+  final double progress;
 
   @override
-  Widget build(BuildContext context) {
-    return CyberCard(
-      variant: CyberCardVariant.criticalAlert,
-      padding: const EdgeInsets.all(CyberSpacing.xl),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bool compact = constraints.maxWidth < 660;
-          final ThemeData theme = Theme.of(context);
-          final Widget copy = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+  void paint(Canvas canvas, Size size) {
+    final oval = Rect.fromCenter(
+      center: Offset(size.width * .53, size.height * .52),
+      width: size.width * .76,
+      height: size.height * .32,
+    );
+    canvas.drawArc(
+      oval,
+      math.pi * (.94 + progress * .14),
+      math.pi * .32,
+      false,
+      Paint()
+        ..color = const Color(0x99FFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OrbitAccent oldDelegate) =>
+      oldDelegate.progress != progress;
+}
+
+class _QuickAction extends StatefulWidget {
+  const _QuickAction({
+    required this.title,
+    required this.body,
+    required this.icon,
+    required this.color,
+    required this.fill,
+    required this.backdrop,
+    required this.onTap,
+  });
+  final String title;
+  final String body;
+  final IconData icon;
+  final Color color;
+  final Color fill;
+  final Color backdrop;
+  final VoidCallback onTap;
+  @override
+  State<_QuickAction> createState() => _QuickActionState();
+}
+
+class _QuickActionState extends State<_QuickAction> {
+  bool _hover = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _hover = true),
+    onExit: (_) => setState(() => _hover = false),
+    child: CitizenSurface(
+      onTap: widget.onTap,
+      background: widget.backdrop,
+      padding: const EdgeInsets.all(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 51),
+        child: Row(
+          children: [
+            CitizenGlyph(
+              widget.icon,
+              tint: widget.color,
+              fill: widget.fill,
+              size: 48,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: theme.colorScheme.error,
-                    size: CyberDimensions.iconLarge,
+                  Text(
+                    widget.title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: widget.color == CitizenPalette.coral
+                          ? (CitizenPalette.dark(context)
+                                ? Theme.of(context).colorScheme.error
+                                : CitizenPalette.coral)
+                          : CitizenPalette.inkFor(context),
+                    ),
                   ),
-                  CyberSpacing.horizontal(CyberSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      LocalizationService.instance.translate('hacked_btn'),
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.body,
+                    style: TextStyle(
+                      color: CitizenPalette.mutedFor(context),
+                      fontSize: 13,
                     ),
                   ),
                 ],
               ),
-              CyberSpacing.vertical(CyberSpacing.sm),
-              Text(
-                LocalizationService.instance.translate(
-                  'dashboard_emergency_description',
-                ),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
-                ),
+            ),
+            const SizedBox(width: 8),
+            AnimatedSlide(
+              offset: _hover && !MediaQuery.disableAnimationsOf(context)
+                  ? const Offset(.14, 0)
+                  : Offset.zero,
+              duration: CyberMotion.duration(context, CyberMotion.fast),
+              child: Icon(
+                Icons.arrow_forward_rounded,
+                size: 20,
+                color: widget.color,
               ),
-            ],
-          );
-          final Widget button = CyberButton(
-            label: LocalizationService.instance.translate('dashboard_get_help'),
-            variant: CyberButtonVariant.danger,
-            icon: const Icon(Icons.security_update_warning_rounded),
-            onPressed: onPressed,
-          );
-
-          return compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    copy,
-                    CyberSpacing.vertical(CyberSpacing.md),
-                    button,
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: copy),
-                    CyberSpacing.horizontal(CyberSpacing.lg),
-                    button,
-                  ],
-                );
-        },
+            ),
+          ],
+        ),
       ),
-    );
-  }
+    ),
+  );
 }
 
-class _EmptyActivityCard extends StatelessWidget {
-  const _EmptyActivityCard();
+class _Overview extends StatelessWidget {
+  const _Overview(this.l, this.session);
+  final AppLocalizations l;
+  final CitizenSafetySession? session;
 
   @override
-  Widget build(BuildContext context) {
-    return CyberCard(
-      variant: CyberCardVariant.standard,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: CyberRadius.standardRadius,
-            ),
-            child: Icon(
-              Icons.inbox_outlined,
-              color: Theme.of(context).colorScheme.secondary,
-              size: CyberDimensions.iconMedium,
-            ),
-          ),
-          CyberSpacing.horizontal(CyberSpacing.md),
-          Expanded(
-            child: Text(
+  Widget build(BuildContext context) => _ActivityBuilder(
+    session,
+    builder: (context) {
+      final kinds = [
+        (CitizenActivityKind.link, l.premiumLinks, Icons.link_rounded),
+        (
+          CitizenActivityKind.message,
+          l.premiumMessages,
+          Icons.chat_bubble_outline_rounded,
+        ),
+        (
+          CitizenActivityKind.file,
+          l.premiumFiles,
+          Icons.snippet_folder_outlined,
+        ),
+        (
+          CitizenActivityKind.report,
+          l.premiumReports,
+          Icons.assignment_outlined,
+        ),
+      ];
+      return CitizenSurface(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CitizenSectionTitle(
               LocalizationService.instance.translate(
-                'dashboard_activity_empty',
+                'dashboard_protection_title',
               ),
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.68),
-              ),
+              subtitle: l.premiumSession,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BankSecurityTeaser extends StatelessWidget {
-  const _BankSecurityTeaser({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return CyberCard(
-      variant: CyberCardVariant.standard,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final Widget copy = Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
-                  borderRadius: CyberRadius.standardRadius,
-                ),
-                child: Icon(
-                  Icons.account_balance_outlined,
-                  color: theme.colorScheme.secondary,
-                  size: CyberDimensions.iconLarge,
-                ),
-              ),
-              CyberSpacing.horizontal(CyberSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 450 ? 4 : 2;
+                final w = (constraints.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Text(
-                      LocalizationService.instance.translate(
-                        'bank_security_title',
-                      ),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    CyberSpacing.vertical(CyberSpacing.xxs),
-                    Text(
-                      LocalizationService.instance.translate(
-                        'dashboard_bank_security_description',
-                      ),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.68,
+                    for (final (kind, label, icon) in kinds)
+                      SizedBox(
+                        width: w,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: CitizenPalette.canvasFor(context),
+                            borderRadius: CitizenPalette.radius,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      icon,
+                                      size: 16,
+                                      color: CitizenPalette.teal,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        '${session?.count(kind) ?? 0}',
+                                        key: ValueKey('activity-${kind.name}'),
+                                        style: const TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: CitizenPalette.mutedFor(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
                   ],
+                );
+              },
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _ActivityBuilder extends StatelessWidget {
+  const _ActivityBuilder(this.session, {required this.builder});
+  final CitizenSafetySession? session;
+  final WidgetBuilder builder;
+  @override
+  Widget build(BuildContext context) {
+    final state = session;
+    return state == null
+        ? builder(context)
+        : ListenableBuilder(
+            listenable: state,
+            builder: (context, _) => builder(context),
+          );
+  }
+}
+
+class _FeaturedTip extends StatelessWidget {
+  const _FeaturedTip(this.l);
+  final AppLocalizations l;
+  @override
+  Widget build(BuildContext context) {
+    final tip = safetyTips(l).first;
+    return CitizenSurface(
+      background: const Color(0xFFE7F9F6),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l.premiumFeatured,
+                    style: TextStyle(
+                      color: CitizenPalette.accentFor(context),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    tip.title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l.premiumMfa,
+                    style: TextStyle(color: CitizenPalette.mutedFor(context)),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => openSafetyTip(context, tip),
+                    icon: const Icon(Icons.arrow_forward),
+                    label: Text(l.premiumLearn),
+                  ),
+                ],
+              ),
+            ),
+            if (constraints.maxWidth >= 275)
+              SizedBox(
+                width: constraints.maxWidth * .37,
+                height: 108,
+                child: Image.asset(
+                  'assets/premium_password_tip.png',
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentActivity extends StatelessWidget {
+  const _RecentActivity(this.l, this.session);
+  final AppLocalizations l;
+  final CitizenSafetySession? session;
+
+  @override
+  Widget build(BuildContext context) => _ActivityBuilder(
+    session,
+    builder: (context) {
+      final events = session?.recent ?? const <CitizenActivity>[];
+      return CitizenSurface(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CitizenSectionTitle(
+              LocalizationService.instance.translate(
+                'dashboard_activity_title',
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (events.isEmpty)
+              Row(
+                children: [
+                  const CitizenGlyph(Icons.inbox_outlined),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      l.premiumEmpty,
+                      style: TextStyle(color: CitizenPalette.mutedFor(context)),
+                    ),
+                  ),
+                ],
+              ),
+            for (final event in events.take(5)) ...[
+              const Divider(height: 11),
+              _entry(context, event),
+            ],
+            if (CitizenFirebaseBoundary.cloudDisabled) ...[
+              const SizedBox(height: 10),
+              Text(
+                l.betaHistoryUnavailable,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: CitizenPalette.mutedFor(context),
                 ),
               ),
             ],
-          );
-          final Widget action = CyberButton(
-            label: LocalizationService.instance.translate(
-              'dashboard_bank_security_view',
-            ),
-            variant: CyberButtonVariant.tertiary,
-            icon: const Icon(Icons.arrow_forward_rounded),
-            onPressed: onTap,
-          );
+          ],
+        ),
+      );
+    },
+  );
 
-          return constraints.maxWidth < 620
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    copy,
-                    CyberSpacing.vertical(CyberSpacing.sm),
-                    action,
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: copy),
-                    CyberSpacing.horizontal(CyberSpacing.lg),
-                    action,
-                  ],
-                );
-        },
+  Widget _entry(BuildContext context, CitizenActivity e) {
+    final (title, icon) = switch (e.kind) {
+      CitizenActivityKind.link => (l.scannerTypeLink, Icons.link),
+      CitizenActivityKind.message => (
+        l.scannerTypeMessage,
+        Icons.chat_bubble_outline,
       ),
-    );
-  }
-}
-
-class _AdditionalServices extends StatelessWidget {
-  const _AdditionalServices({required this.onNavigate, this.onDevelopersTap});
-
-  final ValueChanged<int> onNavigate;
-  final VoidCallback? onDevelopersTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final List<_ServiceLink> services = [
-      _ServiceLink(
-        LocalizationService.instance.translate('cyber_news'),
-        Icons.newspaper_rounded,
-        () => onNavigate(5),
+      CitizenActivityKind.file => (
+        l.premiumFiles,
+        Icons.insert_drive_file_outlined,
       ),
-      _ServiceLink(
-        LocalizationService.instance.translate('rewards'),
-        Icons.workspace_premium_rounded,
-        () => onNavigate(7),
+      CitizenActivityKind.report => (
+        l.premiumDraftEvent,
+        Icons.assignment_outlined,
       ),
-      _ServiceLink(
-        LocalizationService.instance.translate('sessions'),
-        Icons.groups_rounded,
-        () => onNavigate(8),
+      CitizenActivityKind.emergency => (
+        l.premiumEmergencyEvent,
+        Icons.emergency_outlined,
       ),
-      _ServiceLink(
-        LocalizationService.instance.translate('scan_system'),
-        Icons.phonelink_lock_rounded,
-        () => onNavigate(6),
+      CitizenActivityKind.lesson => (
+        l.premiumLessonDone,
+        Icons.school_outlined,
       ),
-      _ServiceLink(
-        LocalizationService.instance.translate('contact_us'),
-        Icons.support_agent_rounded,
-        () => onNavigate(9),
-      ),
-      _ServiceLink(
-        LocalizationService.instance.translate('developers'),
-        Icons.engineering_rounded,
-        onDevelopersTap ?? () => onNavigate(10),
-      ),
-    ];
-
-    return CyberCard(
-      variant: CyberCardVariant.standard,
-      padding: const EdgeInsets.all(CyberSpacing.md),
-      child: Wrap(
-        spacing: CyberSpacing.xs,
-        runSpacing: CyberSpacing.xs,
-        children: services
-            .map(
-              (service) => TextButton.icon(
-                onPressed: service.onTap,
-                icon: Icon(service.icon, size: CyberDimensions.iconMedium),
-                label: Text(service.label),
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-}
-
-class _ServiceLink {
-  const _ServiceLink(this.label, this.icon, this.onTap);
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-}
-
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({required this.title, required this.subtitle});
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
+    };
+    final outcome = switch (e.status) {
+      ThreatResultStatus.complete => switch (e.verdict) {
+        ThreatVerdict.unknown || null => l.premiumUnknown,
+        ThreatVerdict.low => l.scannerRiskLow,
+        ThreatVerdict.medium => l.scannerRiskCaution,
+        ThreatVerdict.high => l.scannerRiskHigh,
+        ThreatVerdict.critical => l.scannerRiskCritical,
+      },
+      ThreatResultStatus.partial => l.premiumPartial,
+      ThreatResultStatus.analysisUnavailable => l.premiumUnavailable,
+      ThreatResultStatus.error => l.premiumFailed,
+      ThreatResultStatus.timeout => l.premiumTimeout,
+      null => null,
+    };
+    final material = MaterialLocalizations.of(context);
+    final time = e.time.toLocal();
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
-        CyberSpacing.vertical(CyberSpacing.xs),
-        Text(
-          subtitle,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withValues(alpha: 0.68),
+        CitizenGlyph(icon, size: 32),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(
+                [
+                  ?outcome,
+                  material.formatShortDate(time),
+                  material.formatTimeOfDay(TimeOfDay.fromDateTime(time)),
+                ].join(' · '),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: CitizenPalette.mutedFor(context),
+                ),
+              ),
+            ],
           ),
         ),
       ],

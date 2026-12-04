@@ -1,0 +1,9 @@
+rules_version = '2';
+// LOCAL CANDIDATE ONLY. No citizen file/evidence uploads approved for this beta.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

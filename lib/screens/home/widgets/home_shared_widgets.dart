@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'premium_citizen_style.dart';
 
 class HeroBanner extends StatelessWidget {
   const HeroBanner({
@@ -10,6 +11,8 @@ class HeroBanner extends StatelessWidget {
     this.secondaryLabel,
     this.onPrimaryTap,
     this.onSecondaryTap,
+    this.icon,
+    this.eyebrow,
   });
 
   final String title;
@@ -18,6 +21,8 @@ class HeroBanner extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onPrimaryTap;
   final VoidCallback? onSecondaryTap;
+  final IconData? icon;
+  final String? eyebrow;
 
   @override
   Widget build(BuildContext context) {
@@ -27,13 +32,31 @@ class HeroBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: CitizenPalette.radius,
+        gradient: LinearGradient(
+          colors: [
+            CitizenPalette.adaptiveSurface(context, const Color(0xFFF0FBF9)),
+            CitizenPalette.adaptiveSurface(context, CitizenPalette.aqua),
+          ],
+        ),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (icon != null) ...[
+            CitizenGlyph(icon!, size: 38),
+            const SizedBox(height: 10),
+          ],
+          if (eyebrow != null) ...[
+            Text(
+              eyebrow!,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.secondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(title, style: theme.textTheme.headlineMedium),
           const SizedBox(height: 12),
           Text(

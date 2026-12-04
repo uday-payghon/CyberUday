@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import '../models/incoming_share_payload.dart';
 import '../services/pdf_service.dart';
+import '../core/localization/app_localizations_helper.dart';
 import '../services/localization_service.dart';
+import '../models/incoming_share_payload.dart';
 import '../services/threat_analysis_engine.dart';
 
 class AiChatbot extends StatefulWidget {
@@ -36,9 +37,10 @@ class _AiChatbotState extends State<AiChatbot> {
     _initTts();
     _initSpeech();
 
+    const String geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
     _model = GenerativeModel(
       model: 'gemini-3-flash-preview',
-      apiKey: const String.fromEnvironment('GEMINI_API_KEY'),
+      apiKey: geminiApiKey,
       systemInstruction: Content.system(
         'You are "Cyber Uday AI Voice Assistant". Your goal is to help victims create a cybercrime incident report through a conversation. '
         'Step 1: Ask the user what happened. '
@@ -143,7 +145,21 @@ class _AiChatbotState extends State<AiChatbot> {
       'timeline': 'Interview recorded via AI',
       'evidence': 'Statement provided via Voice',
     };
-    await PdfService.generateReportPdf(reportData);
+    try {
+      await PdfService.generateReportPdf(reportData);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              appLocalizationsFor(
+                LocalizationService.instance.currentLocale.value,
+              ).betaPdfFailed,
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _sendMessage() async {
@@ -216,16 +232,19 @@ class _AiChatbotState extends State<AiChatbot> {
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
-      decoration: const BoxDecoration(
-        color: Color(0xFF040B11),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-        border: Border(top: BorderSide(color: Color(0xFF1E4A67), width: 2)),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant, width: 2),
+        ),
       ),
       child: Column(
         children: [
-          _buildHeader(),
+          _buildHeader(context),
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
@@ -241,7 +260,7 @@ class _AiChatbotState extends State<AiChatbot> {
                       ? CrossAxisAlignment.start
                       : CrossAxisAlignment.end,
                   children: [
-                    _buildMessageBubble(text, !isBot),
+                    _buildMessageBubble(context, text, !isBot),
                     if (isBot && text.contains('FINAL REPORT SUMMARY:'))
                       Padding(
                         padding: const EdgeInsets.only(left: 16, bottom: 16),
@@ -254,8 +273,8 @@ class _AiChatbotState extends State<AiChatbot> {
                             ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF3FFFD7),
-                            foregroundColor: Colors.black,
+                            backgroundColor: theme.colorScheme.secondary,
+                            foregroundColor: theme.colorScheme.onSecondary,
                           ),
                         ),
                       ),
@@ -265,34 +284,35 @@ class _AiChatbotState extends State<AiChatbot> {
             ),
           ),
           if (_isLoading)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
               child: LinearProgressIndicator(
                 backgroundColor: Colors.transparent,
-                color: Color(0xFF3FFFD7),
+                color: theme.colorScheme.secondary,
               ),
             ),
-          _buildInputArea(),
+          _buildInputArea(context),
         ],
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF07111A),
+        color: theme.colorScheme.surfaceContainerLow,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         border: Border(
-          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.05)),
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
       child: Row(
         children: [
           Icon(
             _isSpeaking ? Icons.volume_up_rounded : Icons.mic,
-            color: const Color(0xFF3FFFD7),
+            color: theme.colorScheme.secondary,
             size: 24,
           ),
           const SizedBox(width: 16),
@@ -304,14 +324,17 @@ class _AiChatbotState extends State<AiChatbot> {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
               Text(
                 LocalizationService.instance.translate(
                   'assistant_voice_subtitle',
                 ),
-                style: TextStyle(fontSize: 11, color: Colors.white38),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.64),
+                ),
               ),
             ],
           ),
@@ -322,14 +345,18 @@ class _AiChatbotState extends State<AiChatbot> {
               _speech.stop();
               Navigator.pop(context);
             },
-            icon: const Icon(Icons.close, color: Colors.white54),
+            icon: Icon(
+              Icons.close,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.64),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildMessageBubble(String text, bool isUser) {
+  Widget _buildMessageBubble(BuildContext context, String text, bool isUser) {
+    final ThemeData theme = Theme.of(context);
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -339,20 +366,24 @@ class _AiChatbotState extends State<AiChatbot> {
           maxWidth: MediaQuery.of(context).size.width * 0.75,
         ),
         decoration: BoxDecoration(
-          color: isUser ? const Color(0xFF1E4A67) : const Color(0xFF10273A),
+          color: isUser
+              ? theme.colorScheme.secondaryContainer
+              : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(20).copyWith(
             bottomRight: isUser ? Radius.zero : null,
             bottomLeft: isUser ? null : Radius.zero,
           ),
           border: isUser
               ? null
-              : Border.all(color: Colors.white.withValues(alpha: 0.05)),
+              : Border.all(color: theme.colorScheme.outlineVariant),
         ),
         child: Text(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
-            color: Colors.white,
+            color: isUser
+                ? theme.colorScheme.onSecondaryContainer
+                : theme.colorScheme.onSurface,
             height: 1.4,
           ),
         ),
@@ -360,7 +391,8 @@ class _AiChatbotState extends State<AiChatbot> {
     );
   }
 
-  Widget _buildInputArea() {
+  Widget _buildInputArea(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -374,11 +406,13 @@ class _AiChatbotState extends State<AiChatbot> {
             onTap: _listen,
             child: CircleAvatar(
               backgroundColor: _isListening
-                  ? Colors.red
-                  : const Color(0xFF3FFFD7),
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.secondary,
               child: Icon(
                 _isListening ? Icons.mic : Icons.mic_none,
-                color: Colors.black,
+                color: _isListening
+                    ? theme.colorScheme.onError
+                    : theme.colorScheme.onSecondary,
               ),
             ),
           ),
@@ -386,7 +420,7 @@ class _AiChatbotState extends State<AiChatbot> {
           Expanded(
             child: TextField(
               controller: _controller,
-              style: const TextStyle(color: Colors.white),
+              style: TextStyle(color: theme.colorScheme.onSurface),
               decoration: InputDecoration(
                 hintText: _isListening
                     ? LocalizationService.instance.translate(
@@ -395,9 +429,11 @@ class _AiChatbotState extends State<AiChatbot> {
                     : LocalizationService.instance.translate(
                         'assistant_type_or_mic',
                       ),
-                hintStyle: const TextStyle(color: Colors.white24),
+                hintStyle: TextStyle(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
                 filled: true,
-                fillColor: const Color(0xFF10273A),
+                fillColor: theme.colorScheme.surfaceContainerHighest,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 20,
                   vertical: 16,
@@ -415,8 +451,8 @@ class _AiChatbotState extends State<AiChatbot> {
             onPressed: _sendMessage,
             icon: const Icon(Icons.send_rounded),
             style: IconButton.styleFrom(
-              backgroundColor: const Color(0xFF3FFFD7),
-              foregroundColor: Colors.black,
+              backgroundColor: theme.colorScheme.secondary,
+              foregroundColor: theme.colorScheme.onSecondary,
             ),
           ),
         ],

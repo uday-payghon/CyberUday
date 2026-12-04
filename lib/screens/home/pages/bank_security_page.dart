@@ -4,9 +4,17 @@ import 'package:flutter/material.dart';
 import '../../../core/cyber_design_system.dart';
 import '../../../services/firebase_service.dart';
 import '../../../services/localization_service.dart';
+import '../../../services/citizen_firebase_boundary.dart';
+import '../../../core/localization/app_localizations_helper.dart';
+import '../widgets/citizen_feature_state.dart';
 
 class BankSecurityPage extends StatefulWidget {
-  const BankSecurityPage({super.key, this.permissionStream});
+  const BankSecurityPage({
+    super.key,
+    this.permissionStream,
+    this.onOpenEmergency,
+  });
+  final VoidCallback? onOpenEmergency;
 
   final Stream<DocumentSnapshot<Map<String, dynamic>>>? permissionStream;
 
@@ -15,15 +23,17 @@ class BankSecurityPage extends StatefulWidget {
 }
 
 class _BankSecurityPageState extends State<BankSecurityPage> {
-  late Stream<DocumentSnapshot<Map<String, dynamic>>> _permissionStream;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _permissionStream;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    _permissionStream =
-        widget.permissionStream ??
-        FirebaseService.instance.getUserBankPermission();
+    if (!CitizenFirebaseBoundary.cloudDisabled) {
+      _permissionStream =
+          widget.permissionStream ??
+          FirebaseService.instance.getUserBankPermission();
+    }
   }
 
   Future<void> _savePermissionRequest() async {
@@ -64,6 +74,19 @@ class _BankSecurityPageState extends State<BankSecurityPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (CitizenFirebaseBoundary.cloudDisabled) {
+      final l = appLocalizationsFor(
+        LocalizationService.instance.currentLocale.value,
+      );
+      return CitizenFeatureState(
+        title: LocalizationService.instance.translate('bank_security_title'),
+        status: l.citizenWebUnavailable,
+        description: l.citizenBankNotice,
+        icon: Icons.account_balance_outlined,
+        actionLabel: l.citizenOpenEmergency,
+        onAction: widget.onOpenEmergency,
+      );
+    }
     return ListView(
       padding: CyberSpacing.pagePadding,
       children: [

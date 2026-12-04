@@ -1,0 +1,4 @@
+cyber-uday:
+  trusted-api:
+    firebase-id-token:
+      enabled: true

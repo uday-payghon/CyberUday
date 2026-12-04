@@ -59,3 +59,10 @@ app.*.map.json
 /functions/node_modules/
 /functions/.runtimeconfig.json
 firebase-debug.log
+
+# Local build outputs and private configuration
+/services/trusted-api/target/
+**/key.properties
+*.jks
+*.keystore
+firebase-debug*.log

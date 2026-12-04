@@ -1,0 +1,122 @@
+name: Cyber Uday CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    name: Flutter (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, demo]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: false
+      - run: flutter pub get --enforce-lockfile
+      - if: matrix.mode == 'default'
+        run: flutter analyze
+      - name: Test and collect LCOV
+        env:
+          TEST_MODE: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--dart-define=CYBER_UDAY_CITIZEN_CLOUD_DISABLED=true)
+          if [[ "$TEST_MODE" == demo ]]; then
+            args+=(--dart-define=CYBER_UDAY_TEAM_DEMO=true --dart-define=CYBER_UDAY_CELL_DEMO=true)
+          fi
+          flutter test --coverage --coverage-path="coverage/$TEST_MODE/lcov.info" "${args[@]}"
+          test -s "coverage/$TEST_MODE/lcov.info"
+      - name: Release web build (demo flags cannot enable release access)
+        if: matrix.mode == 'default'
+        run: flutter build web --release --dart-define=CYBER_UDAY_TEAM_DEMO=true --dart-define=CYBER_UDAY_CELL_DEMO=true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flutter-coverage-${{ matrix.mode }}
+          path: coverage/${{ matrix.mode }}/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+
+  trusted-api:
+    name: Trusted API (Java 21 + PostgreSQL 16.8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify all tests with disposable PostgreSQL and JaCoCo
+        run: bash scripts/ci/trusted-api-postgres.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trusted-api-coverage
+          path: services/trusted-api/target/site/jacoco/jacoco.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  codecov:
+    name: Codecov (opt-in main push only)
+    needs: [flutter, trusted-api]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CODECOV_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # No test code executes in this OIDC-enabled job. PRs, including same-repo
+    # PRs and Dependabot, never receive this permission or run this upload job.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: coverage-artifacts
+      - name: Upload Flutter default coverage
+        uses: codecov/codecov-action@04b047e8bb82a0c002c8312c1c880fbc6a999d45 # v5
+        with:
+          use_oidc: true
+          files: coverage-artifacts/flutter-coverage-default/lcov.info
+          flags: flutter_default
+          disable_search: true
+          fail_ci_if_error: true
+      - name: Upload Flutter demo coverage
+        uses: codecov/codecov-action@04b047e8bb82a0c002c8312c1c880fbc6a999d45 # v5
+        with:
+          use_oidc: true
+          files: coverage-artifacts/flutter-coverage-demo/lcov.info
+          flags: flutter_demo
+          disable_search: true
+          fail_ci_if_error: true
+      - name: Upload trusted API coverage
+        uses: codecov/codecov-action@04b047e8bb82a0c002c8312c1c880fbc6a999d45 # v5
+        with:
+          use_oidc: true
+          files: coverage-artifacts/trusted-api-coverage/jacoco.xml
+          flags: trusted_api
+          disable_search: true
+          fail_ci_if_error: true

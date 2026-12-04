@@ -1,4 +1,5 @@
 import 'package:cyberuday/screens/home/pages/dashboard_page.dart';
+import 'package:cyberuday/screens/home/widgets/premium_citizen_style.dart';
 import 'package:cyberuday/screens/profile_screen.dart';
 import 'package:cyberuday/core/cyber_design_system.dart';
 import 'package:cyberuday/services/hacker_news_service.dart';
@@ -24,32 +25,17 @@ void main() {
       ),
     );
 
-    expect(find.text('Welcome back, there'), findsOneWidget);
+    expect(find.text('Welcome back, Citizen'), findsOneWidget);
     expect(find.text('Your protection overview'), findsOneWidget);
     expect(find.text('What do you need today?'), findsOneWidget);
     expect(find.text('Threat Scanner'), findsOneWidget);
     expect(find.text('Report Cybercrime'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is CyberCard && widget.variant == CyberCardVariant.emergency,
-      ),
-      findsOneWidget,
+    expect(find.text('Emergency Help'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Nothing recorded in this session yet.'),
+      300,
     );
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is CyberCard &&
-            widget.variant == CyberCardVariant.criticalAlert,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.text(
-        'No personal activity to show yet. Scan a link or submit a report to get started.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Nothing recorded in this session yet.'), findsOneWidget);
     expect(find.text('COMMAND CENTER'), findsNothing);
     expect(find.text('Threats Blocked'), findsNothing);
   });
@@ -97,7 +83,8 @@ void main() {
       ),
     );
 
-    expect(find.text('तुमचे स्वागत आहे, there'), findsOneWidget);
+    expect(find.text('तुमचे स्वागत आहे, नागरिक'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('तुमच्या सुरक्षेचा आढावा'), 220);
     expect(find.text('तुमच्या सुरक्षेचा आढावा'), findsOneWidget);
     expect(find.text('सायबर गुन्हा रिपोर्ट करा'), findsOneWidget);
   });
@@ -116,7 +103,8 @@ void main() {
       ),
     );
 
-    expect(find.text('वापसी पर स्वागत है, there'), findsOneWidget);
+    expect(find.text('वापसी पर स्वागत है, नागरिक'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('आपकी सुरक्षा का अवलोकन'), 220);
     expect(find.text('आपकी सुरक्षा का अवलोकन'), findsOneWidget);
     expect(find.text('साइबर अपराध रिपोर्ट करें'), findsOneWidget);
   });
@@ -147,8 +135,10 @@ void main() {
 
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Cyber Uday citizen'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Language'), 200);
     expect(find.text('Language'), findsOneWidget);
-    expect(find.text('Appearance'), findsNothing);
+    expect(find.text('Appearance'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Sign out'), 250);
     expect(find.text('Sign out'), findsOneWidget);
   });
 
@@ -163,7 +153,7 @@ void main() {
           appBar: AppBar(
             actions: [
               CyberAccountMenu(
-                displayName: 'Uday Payghon',
+                displayName: 'Cyber Uday Studio',
                 email: 'uday@example.com',
                 onProfile: () => profileOpened = true,
                 onSignOut: () async {},
@@ -177,7 +167,7 @@ void main() {
     await tester.tap(find.byType(CyberAccountMenu));
     await tester.pumpAndSettle();
 
-    expect(find.text('Uday Payghon'), findsOneWidget);
+    expect(find.text('Cyber Uday Studio'), findsOneWidget);
     expect(find.text('uday@example.com'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
     expect(find.text('Appearance'), findsNothing);
@@ -193,6 +183,7 @@ void main() {
   ) async {
     LocalizationService.instance.setLocale('hi');
     await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
+    await tester.scrollUntilVisible(find.text('भाषा'), 200);
     expect(find.text('भाषा'), findsOneWidget);
 
     LocalizationService.instance.setLocale('mr');
@@ -223,44 +214,48 @@ void main() {
         theme: CyberTheme.lightTheme,
         home: const ProfileScreen(
           identity: ProfileIdentity(
-            displayName: 'Uday Payghon',
+            displayName: 'Cyber Uday Studio',
             email: 'uday@example.com',
           ),
         ),
       ),
     );
 
-    expect(find.text('Uday Payghon'), findsOneWidget);
+    expect(find.text('Cyber Uday Studio'), findsOneWidget);
     expect(find.text('uday@example.com'), findsOneWidget);
-    expect(find.byType(CyberSettingsGroup), findsNWidgets(1));
+    expect(find.text('Email verification not available'), findsWidgets);
   });
 
   testWidgets('profile uses an initial avatar when no photo is available', (
     WidgetTester tester,
   ) async {
-    final SemanticsHandle semantics = tester.ensureSemantics();
     await tester.pumpWidget(
       MaterialApp(
         theme: CyberTheme.lightTheme,
         home: const ProfileScreen(
           identity: ProfileIdentity(
-            displayName: 'Sagar Jadhav',
-            email: 'sagar@example.com',
+            displayName: 'Taylor Citizen',
+            email: 'citizen@example.com',
           ),
         ),
       ),
     );
 
-    expect(find.text('SJ'), findsOneWidget);
-    expect(find.byType(CircleAvatar), findsOneWidget);
-    expect(
-      find.bySemanticsLabel(RegExp('Account profile image')),
-      findsOneWidget,
+    expect(find.text('TC'), findsOneWidget);
+    expect(find.byType(CyberAccountAvatar), findsOneWidget);
+    final avatarSemantics = find.descendant(
+      of: find.byType(CyberAccountAvatar),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.image == true,
+      ),
     );
-    semantics.dispose();
+    expect(
+      tester.widget<Semantics>(avatarSemantics).properties.label,
+      'Account profile image',
+    );
   });
 
-  testWidgets('profile overrides an ambient dark theme with product light', (
+  testWidgets('profile respects the active dark theme', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -276,13 +271,10 @@ void main() {
     );
 
     expect(find.text('Light Mode User'), findsOneWidget);
-    expect(find.byType(CyberCard), findsOneWidget);
+    expect(find.byType(CitizenSurface), findsWidgets);
     expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Theme && widget.data.brightness == Brightness.light,
-      ),
-      findsAtLeastNWidgets(1),
+      Theme.of(tester.element(find.byType(ProfileScreen))).brightness,
+      Brightness.dark,
     );
   });
 
@@ -323,7 +315,7 @@ void main() {
 
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     await tester.pumpWidget(const MaterialApp(home: profile));
-    expect(find.text('Profile'), findsNWidgets(2));
+    expect(find.text('Profile'), findsOneWidget);
 
     await tester.binding.setSurfaceSize(const Size(390, 844));
     await tester.pumpWidget(const MaterialApp(home: profile));

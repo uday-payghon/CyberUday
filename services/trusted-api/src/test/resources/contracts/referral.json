@@ -1,0 +1,29 @@
+{
+  "referral": {
+    "referralId": "10000000-0000-4000-8000-000000000001",
+    "incidentId": "10000000-0000-4000-8000-000000000002",
+    "teamOrganization": "20000000-0000-4000-8000-000000000001",
+    "receivingOrganization": "20000000-0000-4000-8000-000000000002",
+    "status": "SUBMITTED",
+    "analysisStatus": "PARTIAL",
+    "severity": "UNKNOWN",
+    "priority": "URGENT",
+    "requestingActor": "contract-test-actor",
+    "createdAt": "2026-11-06T00:00:00Z",
+    "updatedAt": "2026-11-06T00:00:00Z",
+    "evidenceReferences": ["30000000-0000-4000-8000-000000000001"],
+    "workflowVersion": 1
+  },
+  "activity": {
+    "eventId": "40000000-0000-4000-8000-000000000001",
+    "referralId": "10000000-0000-4000-8000-000000000001",
+    "action": "CREATE",
+    "actorUid": "contract-test-actor",
+    "status": "SUBMITTED",
+    "workflowVersion": 1,
+    "occurredAt": "2026-11-06T00:00:00Z",
+    "correlationId": "50000000-0000-4000-8000-000000000001"
+  },
+  "create": {"incidentId": "10000000-0000-4000-8000-000000000002"},
+  "startReview": {"action": "START_REVIEW", "expectedVersion": 1}
+}

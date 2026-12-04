@@ -1,5 +1,8 @@
 import 'incoming_share_payload.dart';
+import 'threat_evidence.dart';
 import 'threat_intelligence.dart';
+
+export 'threat_evidence.dart';
 
 enum ThreatAnalysisStage {
   receiving,
@@ -252,6 +255,8 @@ class ThreatAnalysisResult {
     this.detectedType,
     this.structuredEvidence = const <String, List<String>>{},
     this.threatIntelligenceResults = const <ThreatIntelligenceResult>[],
+    this.evidenceItems = const <ThreatEvidenceItem>[],
+    this.correlation,
   });
 
   final String requestId;
@@ -271,4 +276,6 @@ class ThreatAnalysisResult {
   final IncomingShareContentType? detectedType;
   final Map<String, List<String>> structuredEvidence;
   final List<ThreatIntelligenceResult> threatIntelligenceResults;
+  final List<ThreatEvidenceItem> evidenceItems;
+  final ThreatReputationCorrelation? correlation;
 }

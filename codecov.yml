@@ -1,0 +1,36 @@
+codecov:
+  require_ci_to_pass: true
+  notify:
+    after_n_builds: 3
+    wait_for_ci: true
+
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        informational: true
+    patch:
+      default:
+        target: auto
+        informational: true
+
+# No arbitrary initial percentage gate or comments on PRs without uploads.
+comment: false
+
+flags:
+  flutter_default:
+    paths: [lib/]
+    carryforward: false
+  flutter_demo:
+    paths: [lib/]
+    carryforward: false
+  trusted_api:
+    paths: [services/trusted-api/src/main/java/]
+    carryforward: false
+
+fixes:
+  - 'in/cyberuday/trustedapi/::services/trusted-api/src/main/java/in/cyberuday/trustedapi/'
+
+ignore:
+  - 'lib/l10n/app_localizations*.dart'

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../models/incoming_share_payload.dart';
 import '../models/threat_analysis.dart';
@@ -14,6 +15,7 @@ import 'file_type_validation.dart';
 import 'threat_analysis_cancellation.dart';
 import 'threat_intelligence_gateway.dart';
 import 'threat_intelligence_provider_factory.dart';
+import 'threat_reputation_correlator.dart';
 import 'url_threat_analysis_service.dart';
 
 typedef ThreatAnalysisStageCallback = void Function(ThreatAnalysisStage stage);
@@ -577,7 +579,11 @@ class ThreatAnalysisOrchestrator {
 }
 
 class ThreatFusionEngine {
-  const ThreatFusionEngine();
+  const ThreatFusionEngine({
+    this.correlator = const ThreatReputationCorrelator(),
+  });
+
+  final ThreatReputationCorrelator correlator;
 
   ThreatAnalysisResult fuse({
     required ThreatAnalysisRequest request,
@@ -626,22 +632,30 @@ class ThreatFusionEngine {
             ? 0.72
             : analysis.risk == ShareThreatRisk.suspicious
             ? 0.58
-            : 0,
+            : 0.0,
         ThreatResultStatus.partial,
       ),
       ShareAnalysisStatus.analysisUnavailable => (
         ThreatVerdict.unknown,
         0,
-        0,
+        0.0,
         ThreatResultStatus.analysisUnavailable,
       ),
       ShareAnalysisStatus.error => (
         ThreatVerdict.unknown,
         0,
-        0,
+        0.0,
         ThreatResultStatus.error,
       ),
     };
+
+    final ThreatReputationCorrelation correlation = correlator.correlate(
+      request: request,
+      analysis: analysis,
+      features: features,
+      threatIntelligenceResults: threatIntelligenceResults,
+    );
+
     final int strongSignalCount = <bool>[
       features.suspiciousUrl,
       features.credentialTheftIndicator,
@@ -658,14 +672,28 @@ class ThreatFusionEngine {
       features.archiveBombIndicator,
       features.archiveNestedIndicator,
     ].where((bool value) => value).length;
-    final bool maliciousIntelligence = threatIntelligenceResults.any(
-      (ThreatIntelligenceResult result) =>
-          result.status == ThreatIntelligenceStatus.malicious,
-    );
-    final bool suspiciousIntelligence = threatIntelligenceResults.any(
-      (ThreatIntelligenceResult result) =>
-          result.status == ThreatIntelligenceStatus.suspicious,
-    );
+
+    final List<ThreatIntelligenceResult> maliciousIntelligence =
+        threatIntelligenceResults
+            .where(
+              (ThreatIntelligenceResult result) =>
+                  result.status == ThreatIntelligenceStatus.malicious,
+            )
+            .toList(growable: false);
+    final List<ThreatIntelligenceResult> suspiciousIntelligence =
+        threatIntelligenceResults
+            .where(
+              (ThreatIntelligenceResult result) =>
+                  result.status == ThreatIntelligenceStatus.suspicious,
+            )
+            .toList(growable: false);
+
+    final double maxMaliciousConfidence = maliciousIntelligence.isEmpty
+        ? 0.0
+        : maliciousIntelligence
+              .map((ThreatIntelligenceResult r) => r.confidence ?? 0.85)
+              .reduce(math.max);
+
     final int signalBonus = features.unknownRisk
         ? 0
         : (features.activeContentIndicator ? 8 : 0) +
@@ -682,35 +710,37 @@ class ThreatFusionEngine {
               (features.archiveExecutableIndicator ? 8 : 0) +
               (features.archiveBombIndicator ? 8 : 0) +
               (features.archiveNestedIndicator ? 4 : 0);
-    final int intelligenceBonus = maliciousIntelligence
-        ? 20
-        : suspiciousIntelligence
-        ? 8
-        : 0;
-    int adjustedScore = (score + signalBonus + intelligenceBonus).clamp(0, 100);
-    if (maliciousIntelligence && adjustedScore < 85) adjustedScore = 85;
-    if (suspiciousIntelligence &&
-        verdict == ThreatVerdict.unknown &&
-        adjustedScore < 55) {
-      adjustedScore = 55;
-    }
+
+    // The correlator owns all reputation-derived scoring. Keeping that
+    // adjustment in one place prevents external intelligence from being
+    // interpreted by two competing scoring policies.
+    final int adjustedScore =
+        (score + signalBonus + correlation.scoreAdjustment).clamp(0, 100);
+
     final bool justifiedCritical =
         status == ThreatResultStatus.complete &&
         strongSignalCount >= 3 &&
         adjustedScore >= 95;
+
     final ThreatVerdict adjustedVerdict = justifiedCritical
         ? ThreatVerdict.critical
-        : maliciousIntelligence &&
+        : (maliciousIntelligence.isNotEmpty && maxMaliciousConfidence >= 0.7) &&
               (verdict == ThreatVerdict.low ||
                   verdict == ThreatVerdict.medium ||
                   verdict == ThreatVerdict.unknown)
         ? ThreatVerdict.high
-        : suspiciousIntelligence && verdict == ThreatVerdict.unknown
+        : (maliciousIntelligence.isNotEmpty && maxMaliciousConfidence < 0.7) &&
+              (verdict == ThreatVerdict.low || verdict == ThreatVerdict.unknown)
+        ? ThreatVerdict.medium
+        : suspiciousIntelligence.isNotEmpty &&
+              (verdict == ThreatVerdict.low || verdict == ThreatVerdict.unknown)
         ? ThreatVerdict.medium
         : verdict;
-    final ThreatFeatures adjustedFeatures = maliciousIntelligence
+
+    final ThreatFeatures adjustedFeatures = maliciousIntelligence.isNotEmpty
         ? features.copyWith(knownThreat: true)
         : features;
+
     final List<ThreatIntelligenceResult> actionableIntelligence =
         threatIntelligenceResults
             .where(
@@ -723,36 +753,48 @@ class ThreatFusionEngine {
         .expand(
           (ThreatIntelligenceResult result) => <String>[
             'Threat intelligence: ${result.status.name.toUpperCase()}',
-            ...result.matchedEvidence,
+            ...result.matchedEvidence.map(sanitizeThreatEvidenceText),
           ],
         )
         .toList(growable: false);
+
     final Map<String, List<String>> structuredEvidence = <String, List<String>>{
       ...analysis.structuredEvidence,
       if (intelligenceEvidence.isNotEmpty)
         'THREAT_INTELLIGENCE': List<String>.unmodifiable(intelligenceEvidence),
+      if (correlation.correlationNotes.isNotEmpty)
+        'REPUTATION_CORRELATION': List<String>.unmodifiable(
+          correlation.correlationNotes,
+        ),
     };
+
+    final double finalConfidence = adjustedVerdict == ThreatVerdict.unknown
+        ? 0.0
+        : justifiedCritical
+        ? 0.95
+        : (confidence + correlation.confidenceAdjustment).clamp(0.0, 1.0);
+
     return ThreatAnalysisResult(
       requestId: request.requestId,
       status: status,
       verdict: adjustedVerdict,
       riskScore: adjustedScore,
-      confidence: adjustedVerdict == ThreatVerdict.unknown
-          ? 0
-          : justifiedCritical
-          ? 0.9
-          : confidence,
+      confidence: finalConfidence,
       detectedThreats: List<String>.unmodifiable(analysis.indicators),
       evidence: List<String>.unmodifiable(<String>[
         'Analyzer: ${analysis.analyzerName}',
         ...analysis.indicators,
         ...intelligenceEvidence,
+        if (correlation.hasConflict && correlation.conflictExplanation != null)
+          'Correlation: ${correlation.conflictExplanation}',
       ]),
       recommendedActions: List<String>.unmodifiable(analysis.recommendations),
       analyzedAt: DateTime.now(),
       analyzerResults: List<String>.unmodifiable(<String>{
         analysis.analyzerName,
         if (actionableIntelligence.isNotEmpty) 'Threat intelligence',
+        if (correlation.hasConflict || correlation.correlationNotes.isNotEmpty)
+          'Reputation correlation',
       }),
       durationMs: durationMs,
       features: adjustedFeatures,
@@ -763,6 +805,8 @@ class ThreatFusionEngine {
       threatIntelligenceResults: List<ThreatIntelligenceResult>.unmodifiable(
         threatIntelligenceResults,
       ),
+      evidenceItems: correlation.evidenceItems,
+      correlation: correlation,
     );
   }
 }

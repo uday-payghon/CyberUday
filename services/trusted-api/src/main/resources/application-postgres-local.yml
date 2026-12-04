@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: ${CYBER_UDAY_TRUSTED_API_POSTGRES_URL:}
+    username: ${CYBER_UDAY_TRUSTED_API_POSTGRES_USERNAME:}
+    password: ${CYBER_UDAY_TRUSTED_API_POSTGRES_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+logging:
+  level:
+    org.flywaydb.core: WARN
+
+# This profile is deliberately non-production. It must be activated alongside
+# the local profile and supplied explicit local database configuration.

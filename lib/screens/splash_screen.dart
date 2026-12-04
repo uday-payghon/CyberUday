@@ -7,12 +7,24 @@ import '../models/incoming_share_payload.dart';
 import '../services/incoming_share_service.dart';
 import '../services/launch_flow_service.dart';
 import '../services/localization_service.dart';
+import '../widgets/auth_unavailable_notice.dart';
 import 'auth_gate.dart';
 import 'language_selection_screen.dart';
 import 'share_to_scan_screen.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({
+    super.key,
+    this.startupInitialization,
+    this.retryStartup,
+  });
+
+  static const Duration visibleDuration = Duration(seconds: 3);
+
+  /// Initialization runs while the branded splash is visible. Navigation waits
+  /// for it so protected app flows do not become available prematurely.
+  final Future<void>? startupInitialization;
+  final Future<void> Function()? retryStartup;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -23,6 +35,7 @@ class _SplashScreenState extends State<SplashScreen>
   late final AnimationController _controller;
   late final Animation<double> _pulse;
   Timer? _timer;
+  bool _startupFailed = false;
   bool _reduceMotion = false;
 
   @override
@@ -35,15 +48,36 @@ class _SplashScreenState extends State<SplashScreen>
 
     _pulse = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
 
-    _timer = Timer(const Duration(milliseconds: 2200), _continueFromSplash);
+    final attempt = _observeStartup(widget.startupInitialization);
+    _timer = Timer(SplashScreen.visibleDuration, () {
+      unawaited(_continueFromSplash(attempt));
+    });
   }
 
-  Future<void> _continueFromSplash() async {
+  Future<bool> _observeStartup(Future<void>? startup) =>
+      (startup ?? Future<void>.value()).then(
+        (_) => true,
+        onError: (Object _) => false,
+      );
+
+  Future<void> _continueFromSplash(Future<bool> attempt) async {
+    final bool ready = await attempt;
+    if (!mounted) return;
+    if (!ready) {
+      setState(() => _startupFailed = true);
+      return;
+    }
     final IncomingSharePayload? sharedPayload = IncomingShareService.instance
         .takeLaunchPayload();
-    final LaunchDestination? destination = sharedPayload == null
-        ? await LaunchFlowService.instance.resolve()
-        : null;
+    final LaunchDestination? destination;
+    try {
+      destination = sharedPayload == null
+          ? await LaunchFlowService.instance.resolve()
+          : null;
+    } catch (_) {
+      if (mounted) setState(() => _startupFailed = true);
+      return;
+    }
     if (!mounted) return;
 
     final Widget nextScreen = sharedPayload != null
@@ -63,6 +97,13 @@ class _SplashScreenState extends State<SplashScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       IncomingShareService.instance.enableLiveRouting();
     });
+  }
+
+  void _retryStartup() {
+    final retry = widget.retryStartup;
+    if (!_startupFailed || retry == null) return;
+    setState(() => _startupFailed = false);
+    unawaited(_continueFromSplash(_observeStartup(Future<void>.sync(retry))));
   }
 
   @override
@@ -91,6 +132,11 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_startupFailed) {
+      return AuthUnavailableNotice(
+        onRetry: widget.retryStartup == null ? null : _retryStartup,
+      );
+    }
     return Theme(
       data: CyberTheme.lightTheme,
       child: Scaffold(
